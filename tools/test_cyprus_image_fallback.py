@@ -1387,6 +1387,7 @@ def _run_stage_failure_case(
     force_provider_failure: bool = False,
     seed_local_exact_history: bool = False,
     repeat_after_failure: bool = False,
+    repeat_recovery: bool = False,
     break_presentation: bool = False,
     semantic_qa_evaluator: object = False,
 ) -> dict:
@@ -1450,11 +1451,15 @@ def _run_stage_failure_case(
             actual_backend_call_count=1,
         )
 
+    photo_calls = 0
+
     class FakeBot:
         def __init__(self, token: str) -> None:
             self.token = token
 
         async def send_photo(self, **kwargs):
+            nonlocal photo_calls
+            photo_calls += 1
             kwargs["photo"].read()
             if break_telegram:
                 raise RuntimeError("fixture telegram send failure")
@@ -1568,6 +1573,8 @@ def _run_stage_failure_case(
         history_entries = json.loads(history_path.read_text("utf-8"))
         repeat_result = None
         if repeat_after_failure:
+            if repeat_recovery:
+                _write_valid_text_receipt("2026-07-16", "evening")
             cyprus_visual_dedup.record_cyprus_visual_publication = old_record
             safe_module.record_cyprus_visual_publication = old_record
             safe_module._cy_write_image_delivery_receipt = old_receipt_writer
@@ -1579,7 +1586,7 @@ def _run_stage_failure_case(
                     send_image_to_test=False,
                     send_image_to_chat=True,
                     image_chat_id=777,
-                    image_only_recovery=False,
+                    image_only_recovery=repeat_recovery,
                     provider_semantic_qa_evaluator=semantic_qa_evaluator,
                 )
             )
@@ -1609,6 +1616,7 @@ def _run_stage_failure_case(
         "history_entries": history_entries,
         "repeat_result": repeat_result,
         "image_receipt_writes": image_receipt_writes,
+        "photo_calls": photo_calls,
     }
 
 
@@ -1723,6 +1731,24 @@ def error_stage_reports_the_failing_lifecycle_stage() -> None:
             f"(image_result={diagnostics['image_result']!r})"
         )
         assert stage != "orchestration", expected_stage
+
+
+def ambiguous_photo_and_lost_receipt_block_primary_and_recovery() -> None:
+    for recovery in (False, True):
+        for failure in ({"break_telegram": True}, {"break_receipt": True}):
+            with tempfile.TemporaryDirectory() as tmp_name:
+                tmp = Path(tmp_name)
+                outcome = _run_stage_failure_case(
+                    tmp, repeat_after_failure=True, repeat_recovery=recovery, **failure,
+                )
+                assert outcome["photo_calls"] == 1, outcome
+                assert outcome["receipt"] is None
+                assert outcome["history_entries"] == []
+                assert outcome["repeat_result"]["result"] == "skipped_delivery_unknown"
+                marker = tmp / "cy_image_delivery" / "2026-07-16-evening.unknown.json"
+                assert json.loads(marker.read_text("utf-8"))["delivery_state"] == "DELIVERY_UNKNOWN"
+                if failure.get("break_telegram"):
+                    assert outcome["result"]["result"] == "delivery_unknown"
 
 
 def error_stage_is_none_on_successful_send() -> None:
@@ -2728,6 +2754,7 @@ def main() -> None:
         provider_semantic_qa_sdk_timeout_on_explicit_nondefault_primary_does_not_fall_back,
         drizzle_and_thunderstorm_cover_copy_preserves_factual_intensity,
         image_delivery_receipt_survives_history_and_enrichment_failures,
+        ambiguous_photo_and_lost_receipt_block_primary_and_recovery,
         local_cover_exact_duplicate_contract_is_exact_only,
         semantic_qa_rejection_exhausts_provider_candidates_then_uses_local_cover,
         semantic_qa_unavailable_is_called_once_and_fails_closed_to_local_cover,

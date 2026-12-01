@@ -35,6 +35,7 @@ except ImportError:  # pragma: no cover - mocked/offline telegram or missing PTB
     _CY_RETRY_AFTER = None
 
 import cy_cycle_date
+import cyprus_photo_delivery as photo_delivery
 from editorial_voice import build_evening_human_line, build_morning_human_line
 from post_common import build_message, sup_safety_level
 from post_safety import sanitize_post_text, split_telegram_text, validation_summary
@@ -427,7 +428,7 @@ def is_valid_cy_image_receipt(target_date: str, post_type: str) -> bool:
     if data.get("chat_type") != "production":
         return False
     message_id = data.get("telegram_message_id")
-    if not isinstance(message_id, int) or message_id <= 0:
+    if not photo_delivery.valid_message_id(message_id):
         return False
     if not str(data.get("sha256") or "").strip():
         return False
@@ -435,6 +436,13 @@ def is_valid_cy_image_receipt(target_date: str, post_type: str) -> bool:
         return False
     sent_at = data.get("sent_at_utc")
     return isinstance(sent_at, str) and bool(sent_at.strip())
+
+
+def cy_image_delivery_state(target_date: str, post_type: str) -> str:
+    return photo_delivery.delivery_state(
+        cy_image_delivery_path(target_date, post_type),
+        delivered=is_valid_cy_image_receipt(target_date, post_type),
+    )
 
 
 def has_valid_cy_text_delivery(target_date: str, post_type: str, *, allow_legacy_morning: bool = True) -> bool:
@@ -452,6 +460,8 @@ def cy_morning_image_phase_for_result(image_result: str) -> str:
         "sent": "image_sent",
         "generated": "image_generated",
         "failed_non_fatal": "image_failed_non_fatal",
+        "delivery_unknown": "image_failed_non_fatal",
+        "skipped_delivery_unknown": "image_skipped",
         "failed_after_duplicates": "image_failed_non_fatal",
         "skipped": "image_skipped",
         "skipped_receipt_exists": "image_skipped",
@@ -2206,32 +2216,12 @@ async def _cy_send_photo_with_retry(
     chat_id: int,
     image_path: Path,
     caption: str,
+    reservation: Path | None = None,
 ) -> tuple[object, list[dict]]:
-    delays = [2, 5, 10]
-    attempts: list[dict] = []
-    for index in range(1, 5):
-        try:
-            with image_path.open("rb") as photo:
-                message = await bot.send_photo(chat_id=chat_id, photo=photo, caption=caption)
-            attempts.append({"attempt": index, "result": "sent"})
-            return message, attempts
-        except _TELEGRAM_RETRY_EXCEPTIONS as exc:
-            wait_seconds = getattr(exc, "retry_after", None)
-            if wait_seconds is None:
-                wait_seconds = delays[min(index - 1, len(delays) - 1)]
-            attempts.append(
-                {
-                    "attempt": index,
-                    "result": "retry",
-                    "error_type": type(exc).__name__,
-                    "message": _redact_secret_text(re.sub(r"\s+", " ", str(exc)))[:300],
-                    "sleep_seconds": wait_seconds,
-                }
-            )
-            if index >= 4:
-                raise
-            await asyncio.sleep(float(wait_seconds))
-    raise RuntimeError("unreachable Telegram send retry state")
+    return await photo_delivery.send_photo_with_retry(
+        bot, chat_id=chat_id, image_path=image_path, caption=caption,
+        reservation=reservation,
+    )
 
 
 def _cy_image_backend_name(generated: object) -> str:
@@ -2608,6 +2598,20 @@ async def _build_safe_test_image(
                         history_count_before=before_history_count,
                     )
                     return {"result": "skipped_receipt_exists", "message_ids": []}
+                if cy_image_delivery_state(metadata["forecast_date"], mode) == photo_delivery.DELIVERY_UNKNOWN:
+                    print("CY_PHOTO_DELIVERY_STATE: DELIVERY_UNKNOWN recovery_blocked")
+                    _cy_write_image_diagnostics(
+                        mode=mode,
+                        target_date=metadata["forecast_date"],
+                        result="skipped_delivery_unknown",
+                        prompt_metadata=metadata,
+                        attempts=attempts,
+                        telegram_attempts=telegram_attempts,
+                        write_history_path=write_history_path,
+                        reference_history_paths=reference_history_paths,
+                        history_count_before=before_history_count,
+                    )
+                    return {"result": "skipped_delivery_unknown", "message_ids": []}
                 if image_only_recovery:
                     if not has_valid_cy_text_delivery(metadata["forecast_date"], mode):
                         text_receipt = _cy_text_receipt_path(metadata["forecast_date"], mode)
@@ -3473,20 +3477,31 @@ async def _build_safe_test_image(
                 metadata["forecast_date"],
                 test_label=image_caption_is_test,
             )
+            reservation = None
+            if production_image_send:
+                # Reserve the slot before the request; a failed receipt write or an
+                # ambiguous response must never allow an automatic second send.
+                lifecycle_stage = "receipt"
+                reservation = photo_delivery.arm_pending(
+                    _cy_image_receipt_path(metadata["forecast_date"], mode),
+                    str(metadata["forecast_date"]), mode,
+                )
             lifecycle_stage = "telegram_send"
             sent_message, telegram_attempts = await _cy_send_photo_with_retry(
                 image_bot,
                 chat_id=image_chat,
                 image_path=image_path,
                 caption=image_caption,
+                reservation=reservation,
             )
             message_id = getattr(sent_message, "message_id", None)
-            if isinstance(message_id, int):
-                sent_message_ids.append(message_id)
+            if not photo_delivery.valid_message_id(message_id):
+                raise photo_delivery.PhotoDeliveryUnknown("photo send returned no valid message_id")
+            sent_message_ids.append(message_id)
 
             receipt_path: Path | None = None
             authoritative_receipt: dict[str, object] | None = None
-            if production_image_send and isinstance(message_id, int) and message_id > 0:
+            if production_image_send:
                 receipt_path = _cy_image_receipt_path(metadata["forecast_date"], mode)
                 authoritative_receipt = {
                     "target_date": metadata["forecast_date"],
@@ -3511,10 +3526,11 @@ async def _build_safe_test_image(
                 }
                 lifecycle_stage = "receipt"
                 _cy_write_image_delivery_receipt(receipt_path, authoritative_receipt)
+                # Only a durable authoritative receipt resolves the reservation.
+                photo_delivery.clear_pending(reservation)
+                print("CY_PHOTO_DELIVERY_STATE: DELIVERED")
                 lifecycle_stage = "orchestration"
                 print(f"CY_SAFE_IMAGE_RECEIPT_WRITTEN_AUTHORITATIVE: {receipt_path}")
-            elif production_image_send:
-                print("CY_SAFE_IMAGE_RECEIPT_NOT_WRITTEN: missing valid Telegram message_id")
 
             lifecycle_stage = "history"
             history_entry = record_cyprus_visual_publication(
@@ -3609,10 +3625,11 @@ async def _build_safe_test_image(
             **_generation_summary("generated", selected_backend),
         }
     except Exception as exc:
+        delivery_unknown = isinstance(exc, photo_delivery.PhotoDeliveryUnknown)
         _cy_write_image_diagnostics(
             mode=mode,
             target_date=target_date_for_diag,
-            result="failed",
+            result="delivery_unknown" if delivery_unknown else "failed",
             error=exc,
             prompt_metadata=last_metadata,
             attempts=attempts,
@@ -3624,12 +3641,15 @@ async def _build_safe_test_image(
             # Attribute the failure to the stage that was actually executing.
             error_stage=lifecycle_stage,
         )
-        logging.exception(
-            "CY SAFE IMAGE failed; existing text safe-test flow will continue: %s",
-            exc,
-        )
+        if delivery_unknown:
+            logging.warning("CY_PHOTO_DELIVERY_STATE: DELIVERY_UNKNOWN; automatic resend blocked")
+        else:
+            logging.exception(
+                "CY SAFE IMAGE failed; existing text safe-test flow will continue: %s",
+                exc,
+            )
         return {
-            "result": "failed_non_fatal",
+            "result": "delivery_unknown" if delivery_unknown else "failed_non_fatal",
             "message_ids": [],
             "error_type": exc.__class__.__name__,
             "error": _redact_secret_text(str(exc)),
@@ -3807,6 +3827,10 @@ async def main() -> None:
         base_date = pendulum.parse(args.date).in_tz(tz) if args.date else pendulum.now(tz)
     if args.for_tomorrow:
         base_date = base_date.add(days=1)
+    # The manual evening restore is bound to the forecast date, not a second clock read.
+    restored_target = (os.getenv("CY_EVENING_RESTORE_TARGET_DATE") or "").strip()
+    if mode == "evening" and restored_target and base_date.add(days=1).to_date_string() != restored_target:
+        raise SystemExit("CY_EVENING_RESTORE_TARGET_MISMATCH")
     _CY_MORNING_TARGET_DATE = base_date.to_date_string()
     chat_type = _cy_morning_chat_type(args)
     _cy_morning_phase(

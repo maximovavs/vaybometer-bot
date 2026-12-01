@@ -555,7 +555,31 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python .github/scripts/restore_cy_visual_snapshot.py
+        run: |
+          # A scheduled primary must inspect older snapshots for its own cycle too.
+          if [ -n "${CY_CYCLE_EXPECTED_FORECAST_DATE:-}" ]; then
+            export CY_RECOVERY_TARGET_DATE="$CY_CYCLE_EXPECTED_FORECAST_DATE"
+            export CY_RECOVERY_POST_TYPE="evening"
+          elif [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ] && [ "${FORMAT_V2:-}" = "1" ]; then
+            # WORK_DATE is the base day; evening publishes the following day.
+            CY_RECOVERY_TARGET_DATE="$(python - <<'PY'
+          import os
+          from datetime import date, datetime, timedelta
+          from zoneinfo import ZoneInfo
+
+          value = (os.getenv("WORK_DATE") or "").strip()
+          base = date.fromisoformat(value) if value else datetime.now(ZoneInfo(os.environ["TZ"])).date()
+          if value and base.isoformat() != value:
+              raise SystemExit("CY_EVENING_RESTORE_INVALID_WORK_DATE")
+          print((base + timedelta(days=1)).isoformat())
+          PY
+            )"
+            export CY_RECOVERY_TARGET_DATE
+            export CY_RECOVERY_POST_TYPE="evening"
+            # Do not freeze the publisher's weather clock; reject a different slot instead.
+            printf 'CY_EVENING_RESTORE_TARGET_DATE=%s\n' "$CY_RECOVERY_TARGET_DATE" >> "$GITHUB_ENV"
+          fi
+          python .github/scripts/restore_cy_visual_snapshot.py
 
       - name: Time debug
         run: |

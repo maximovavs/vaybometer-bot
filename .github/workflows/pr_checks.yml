@@ -36,6 +36,7 @@ jobs:
           python -m compileall -q \
             air.py \
             cyprus_image_recovery.py \
+            cyprus_photo_delivery.py \
             cyprus_visual_dedup.py \
             format_v2.py \
             image_prompt_cy_scene.py \
@@ -56,6 +57,7 @@ jobs:
             tools/test_cy_cycle_date.py \
             tools/test_cyprus_image_content_guard.py \
             tools/test_cyprus_image_fallback.py \
+            tools/test_cyprus_photo_delivery.py \
             tools/test_cyprus_visual_dedup.py \
             tools/test_cyprus_visual_workflow.py \
             tools/test_cyprus_weather_safety_r1.py \
@@ -121,6 +123,7 @@ jobs:
           python tools/test_cyprus_image_content_guard.py
           python tools/test_cyprus_visual_dedup.py
           python tools/test_cyprus_image_fallback.py
+          python tools/test_cyprus_photo_delivery.py
           python tools/test_cy_cycle_date.py
           python tools/test_cyprus_visual_workflow.py
           python tools/test_format_v2_cy.py
