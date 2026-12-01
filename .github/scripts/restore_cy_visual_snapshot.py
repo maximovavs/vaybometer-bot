@@ -15,6 +15,10 @@ import tempfile
 from typing import Any
 import zipfile
 
+# This script is also executed directly from .github/scripts before dependencies.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from cyprus_photo_delivery import restore_pending
+
 
 SNAPSHOT_PREFIX = "cyprus-visual-history-prod-snapshot"
 HISTORY_NAME = "cyprus_visual_history_prod.json"
@@ -151,7 +155,7 @@ def _valid_image_receipt(data: Any, *, target_date: str | None = None, post_type
         return False
     if data.get("chat_type") != "production":
         return False
-    if not isinstance(data.get("telegram_message_id"), int) or data.get("telegram_message_id") <= 0:
+    if type(data.get("telegram_message_id")) is not int or data.get("telegram_message_id") <= 0:
         return False
     if not str(data.get("sha256") or "").strip():
         return False
@@ -343,7 +347,7 @@ def _restore_receipts(
     status = "missing"
     destination_dir = destination_cache / dir_name
     for source in candidates:
-        if not source.is_file():
+        if not source.is_file() or (dir_name == "cy_image_delivery" and source.name.endswith(".unknown.json")):
             continue
         try:
             snapshot_data = _load_json(source)
@@ -551,6 +555,14 @@ def main() -> int:
                 with zipfile.ZipFile(zip_path) as archive:
                     archive.extractall(extract_dir)
 
+                # A failed/ambiguous send may not have recorded any visual history.
+                # Restore its independent reservation before validating the history.
+                pending_restored = restore_pending(
+                    _receipt_source_dir(extract_dir, "cy_image_delivery"),
+                    destination_cache / "cy_image_delivery",
+                )
+                if pending_restored:
+                    print(f"Cyprus photo delivery reservations restored: {pending_restored}")
                 snapshot_history_path = _history_source_path(extract_dir, HISTORY_NAME)
                 snapshot_entries = _load_valid_history(snapshot_history_path)
                 if not snapshot_entries:

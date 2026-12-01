@@ -829,6 +829,29 @@ def forecast_date_mismatch_is_never_sent() -> None:
     print("PASS forecast_date_mismatch_is_never_sent")
 
 
+def manual_evening_restore_target_mismatch_is_never_sent() -> None:
+    from unittest.mock import patch
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        clock = Clock(local(2026, 10, 21, 0, 5))
+        with Harness(root, clock) as h:
+            # Restore ran before midnight; the default publisher clock is now on the next day.
+            with patch.dict(os.environ, {"CY_EVENING_RESTORE_TARGET_DATE": "2026-10-21"}), \
+                    patch.object(pendulum, "now", return_value=pendulum.datetime(2026, 10, 21, 0, 5, tz="Asia/Nicosia")):
+                result = h.run(PRIMARY_ARGV, event="workflow_dispatch", schedule="")
+            assert result["code"] != 0 and h.builds == 0
+            assert result["photos"] == [] and result["messages"] == []
+            assert h.receipts("text") == {} and h.receipts("image") == {}
+            # Explicit WORK_DATE must still publish its D+1 when the restored slot matches.
+            with patch.dict(os.environ, {"CY_EVENING_RESTORE_TARGET_DATE": "2026-10-21"}):
+                result = h.run(PRIMARY_ARGV + ["--date", "2026-10-20"], event="workflow_dispatch", schedule="")
+            assert result["code"] == 0, result["stdout"][-2000:]
+            assert h.builds == 1 and len(result["photos"]) == 1 and result["messages"]
+            assert list(h.receipts("text")) == ["2026-10-21-evening.json"]
+    print("PASS manual_evening_restore_target_mismatch_is_never_sent")
+
+
 CHECKS = [
     resolution_contract_and_dst_boundaries,
     workflow_and_module_schedules_agree,
@@ -844,6 +867,7 @@ CHECKS = [
     delayed_recovery_after_midnight_never_targets_d_plus_2,
     missing_or_ambiguous_identity_publishes_nothing,
     manual_dispatch_morning_and_fx_are_unchanged,
+    manual_evening_restore_target_mismatch_is_never_sent,
     workflow_cli_anchor_round_trip,
 ]
 

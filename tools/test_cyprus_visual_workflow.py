@@ -524,6 +524,159 @@ def test_main_morning_snapshot_restore_is_targeted() -> None:
     print("PASS main_morning_snapshot_restore_is_targeted")
 
 
+def test_main_evening_snapshot_restore_is_targeted() -> None:
+    text = _read(DAILY)
+    evening = _block(text, "  evening:", "  morning_image_recovery:")
+    restore = _block(evening, "Restore Cyprus visual history snapshot artifact if needed", "      - name: Time debug")
+    _assert("main_evening_snapshot_uses_cycle_date", 'if [ -n "${CY_CYCLE_EXPECTED_FORECAST_DATE:-}" ]; then' in restore)
+    _assert("main_evening_snapshot_exports_target", 'export CY_RECOVERY_TARGET_DATE="$CY_CYCLE_EXPECTED_FORECAST_DATE"' in restore)
+    _assert("main_evening_snapshot_exports_type", 'export CY_RECOVERY_POST_TYPE="evening"' in restore)
+    _assert("main_evening_snapshot_runs_helper", "python .github/scripts/restore_cy_visual_snapshot.py" in restore)
+    print("PASS main_evening_snapshot_restore_is_targeted")
+
+
+def test_evening_dispatch_broken_snapshot_chain() -> None:
+    """Run the actual restore step, then try the same slot through the real photo guard."""
+    import asyncio
+    import subprocess
+    import textwrap
+    from types import SimpleNamespace
+
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    import cyprus_photo_delivery as guard
+
+    evening = _block(_read(DAILY), "  evening:", "  morning_image_recovery:")
+    restore = _block(evening, "Restore Cyprus visual history snapshot artifact if needed", "      - name: Time debug")
+    shell = textwrap.dedent(restore.split("run: |\n", 1)[1])
+
+    class FakeBot:
+        def __init__(self, accepted, lose_reply=False):
+            self.accepted = accepted
+            self.lose_reply = lose_reply
+
+        async def send_photo(self, **kwargs):
+            kwargs["photo"].read()
+            self.accepted.append(2063 + len(self.accepted))
+            if self.lose_reply:
+                raise TimeoutError("fixture accepted, reply lost")
+            return SimpleNamespace(message_id=self.accepted[-1])
+
+    def attempt(receipt, target, accepted, image, lose_reply=False):
+        if guard.delivery_state(receipt, delivered=False) == guard.DELIVERY_UNKNOWN:
+            return "skipped_delivery_unknown"
+        reservation = guard.arm_pending(receipt, target, "evening")
+        try:
+            asyncio.run(guard.send_photo_with_retry(
+                FakeBot(accepted, lose_reply), chat_id=777, image_path=image,
+                caption="fixture", reservation=reservation,
+            ))
+        except guard.PhotoDeliveryUnknown:
+            return "delivery_unknown"
+        return "sent"
+
+    cases = (
+        ("dispatch_explicit", "workflow_dispatch", "2026-07-15", "", "2026-07-16"),
+        ("dispatch_default", "workflow_dispatch", "", "", "2026-07-16"),
+        ("schedule_anchored", "schedule", "", "2026-07-16", "2026-07-16"),
+    )
+    for name, event, work_date, anchored, target in cases:
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            runner1 = tmp / "runner1"
+            runner2 = tmp / "runner2"
+            runner1.mkdir()
+            runner2.mkdir()
+            image = tmp / "image.bin"
+            image.write_bytes(b"fixture photo")
+            accepted = []
+            receipt1 = runner1 / ".cache" / "cy_image_delivery" / f"{target}-evening.json"
+            assert attempt(receipt1, target, accepted, image, lose_reply=True) == "delivery_unknown"
+            assert len(accepted) == 1 and not receipt1.exists()
+            newer = _make_snapshot_zip(tmp, 991, history=[_history_entry("2026-07-15", "morning", "a" * 64)])
+            older = _make_snapshot_zip(tmp, 990, history=[_history_entry("2026-07-14", "morning", "b" * 64)],
+                                       text_receipts=[_text_receipt(target, "evening")])
+            with zipfile.ZipFile(older, "a") as archive:
+                marker = guard.pending_path(receipt1)
+                archive.write(marker, f".cache/cy_image_delivery/{marker.name}")
+            # Execute the actual workflow shell, with a subprocess-local fake gh.
+            script = runner2 / ".github" / "scripts" / SNAPSHOT_HELPER.name
+            script.parent.mkdir(parents=True)
+            shutil.copy2(SNAPSHOT_HELPER, script)
+            shutil.copy2(ROOT / "cyprus_photo_delivery.py", runner2)
+            fake_bin = tmp / "bin"
+            fake_bin.mkdir()
+            fake_gh = fake_bin / "gh"
+            listing = {"artifacts": [
+                {"id": 991, "name": "cyprus-visual-history-prod-snapshot-newer", "created_at": "2026-07-16T07:00:00Z"},
+                {"id": 990, "name": "cyprus-visual-history-prod-snapshot-older", "created_at": "2026-07-15T19:00:00Z"},
+            ]}
+            fake_gh.write_text(f"#!{sys.executable}\n" + "import sys\n" +
+                f"if sys.argv[1:] == ['api', 'repos/fixture/repo/actions/artifacts?per_page=100']:\n    print({json.dumps(listing)!r})\n" +
+                f"elif sys.argv[1:] == ['api', 'repos/fixture/repo/actions/artifacts/991/zip']:\n    sys.stdout.buffer.write(open({str(newer)!r}, 'rb').read())\n" +
+                f"elif sys.argv[1:] == ['api', 'repos/fixture/repo/actions/artifacts/990/zip']:\n    sys.stdout.buffer.write(open({str(older)!r}, 'rb').read())\n" +
+                "else:\n    sys.exit('unexpected gh call')\n", encoding="utf-8")
+            fake_gh.chmod(0o755)
+            # Whitelist environment; do not inherit credentials or slot identity.
+            env = {"PATH": str(fake_bin) + os.pathsep + os.defpath, "TZ": "Asia/Nicosia",
+                   "GITHUB_EVENT_NAME": event, "FORMAT_V2": "1", "WORK_DATE": work_date,
+                   "CY_CYCLE_EXPECTED_FORECAST_DATE": anchored, "GH_TOKEN": "fixture-token",
+                   "GITHUB_REPOSITORY": "fixture/repo", "GITHUB_ENV": str(tmp / "github_env")}
+            # Freeze only the subprocess test clock; default-date coverage is deterministic.
+            (fake_bin / "sitecustomize.py").write_text(
+                "import datetime\nclass FixedDateTime(datetime.datetime):\n"
+                "    @classmethod\n    def now(cls, tz=None):\n"
+                "        value = cls(2026, 7, 15, 12, tzinfo=datetime.timezone.utc)\n"
+                "        return value.astimezone(tz) if tz else value.replace(tzinfo=None)\n"
+                "datetime.datetime = FixedDateTime\n", encoding="utf-8")
+            env["PYTHONPATH"] = str(fake_bin)
+            # Use the same interpreter as the test; the workflow invokes `python`.
+            (fake_bin / "python").symlink_to(sys.executable)
+            result = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", shell],
+                                    cwd=runner2, env=env, capture_output=True, text=True, timeout=30)
+            assert result.returncode == 0, result.stdout + result.stderr
+            receipt2 = runner2 / ".cache" / "cy_image_delivery" / receipt1.name
+            second = attempt(receipt2, target, accepted, image)
+            print(f"X1 {name}: accepted={len(accepted)} second={second}")
+            assert len(accepted) == 1 and second == "skipped_delivery_unknown", result.stdout + result.stderr
+            assert not receipt2.exists(), "unknown is not a delivery receipt"
+            if event == "workflow_dispatch":
+                assert (tmp / "github_env").read_text() == f"CY_EVENING_RESTORE_TARGET_DATE={target}\n"
+            else:
+                assert not (tmp / "github_env").exists(), "scheduled cycle must remain unchanged"
+    print("PASS evening_dispatch_broken_snapshot_chain")
+
+
+def test_snapshot_restores_unknown_photo_without_visual_history() -> None:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from cyprus_photo_delivery import DELIVERY_UNKNOWN, delivery_state
+
+    with tempfile.TemporaryDirectory() as tmp_name:
+        tmp = Path(tmp_name)
+        day = "2026-07-16"
+        mode = "evening"
+        newest = _make_snapshot_zip(
+            tmp, 981,
+            history=[_history_entry("2026-07-15", "morning", "a" * 64)],
+            text_receipts=[_text_receipt(day, mode)],
+        )
+        ambiguous = _make_snapshot_zip(tmp, 980, history=[])
+        with zipfile.ZipFile(ambiguous, "a") as archive:
+            archive.writestr(f".cache/cy_image_delivery/{day}-{mode}.unknown.json", json.dumps({
+                "target_date": day, "post_type": mode, "chat_type": "production",
+                "delivery_state": DELIVERY_UNKNOWN, "created_at_utc": "2026-07-15T18:30:00Z",
+            }))
+        result = _run_snapshot_helper(tmp, [
+            (981, "2026-07-15T20:00:00Z", newest),
+            (980, "2026-07-15T19:00:00Z", ambiguous),
+        ], target_date=day, post_type=mode)
+        receipt = tmp / ".cache" / "cy_image_delivery" / f"{day}-{mode}.json"
+        assert result == 0 and not receipt.exists()
+        assert delivery_state(receipt, delivered=False) == DELIVERY_UNKNOWN
+    print("PASS snapshot_restores_unknown_photo_without_visual_history")
+
+
 def test_snapshot_restores_receipts_even_when_history_current() -> None:
     with tempfile.TemporaryDirectory() as tmp_name:
         tmp = Path(tmp_name)
@@ -1178,7 +1331,10 @@ TESTS = [
     test_image_recovery_jobs_are_production_only,
     test_delivery_receipts_diagnostics_and_snapshots,
     test_main_morning_snapshot_restore_is_targeted,
+    test_main_evening_snapshot_restore_is_targeted,
+    test_evening_dispatch_broken_snapshot_chain,
     test_snapshot_restores_receipts_even_when_history_current,
+    test_snapshot_restores_unknown_photo_without_visual_history,
     test_snapshot_restores_date_scoped_provider_health,
     test_provider_health_newer_snapshot_overrides_stale_local,
     test_provider_health_freshness_falls_back_to_last_attempt,
