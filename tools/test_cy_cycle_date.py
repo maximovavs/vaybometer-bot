@@ -40,7 +40,7 @@ import world_en.imagegen as imagegen  # noqa: E402
 NICOSIA = ZoneInfo("Asia/Nicosia")
 BANK = ROOT / "data/cyprus_culture/v2026-10-exam-core-v5/questions.jsonl"
 BANK_VERSION = "v2026-10-exam-core-v5"
-PRIMARY = "0 16 * * *"
+PRIMARY = "10 14 * * *"
 RECOVERY_1645 = "45 16 * * *"
 RECOVERY_1815 = "15 18 * * *"
 PRIMARY_ARGV = [
@@ -368,38 +368,41 @@ def resolution_contract_and_dst_boundaries() -> None:
     """Scenario 12: summer UTC+3, winter UTC+2 and DST transition days, through Asia/Nicosia."""
     cases = [
         # (instant, expected status, slot local date)
-        ("2026-10-12T13:00:00Z", "valid", "2026-10-12"),      # 16:00 summer
+        ("2026-10-12T11:09:59Z", "expired", "2026-10-11"),
+        ("2026-10-12T11:10:00Z", "valid", "2026-10-12"),      # 14:10 summer
         ("2026-10-12T20:59:59Z", "valid", "2026-10-12"),      # 23:59:59 summer
         ("2026-10-12T21:00:00Z", "expired", "2026-10-12"),    # 00:00 summer
-        ("2026-10-25T14:00:00Z", "valid", "2026-10-25"),      # DST end day, 16:00 winter
+        ("2026-10-25T12:09:59Z", "expired", "2026-10-24"),
+        ("2026-10-25T12:10:00Z", "valid", "2026-10-25"),      # DST end day, 14:10 winter
         ("2026-10-25T21:59:59Z", "valid", "2026-10-25"),      # 23:59:59 winter
         ("2026-10-25T22:00:00Z", "expired", "2026-10-25"),    # 00:00 winter
         ("2026-10-24T20:59:59Z", "valid", "2026-10-24"),      # last summer evening
         ("2026-10-24T21:00:00Z", "expired", "2026-10-24"),
-        ("2026-03-29T13:00:00Z", "valid", "2026-03-29"),      # DST start day, 16:00 summer
+        ("2026-03-29T11:09:59Z", "expired", "2026-03-28"),
+        ("2026-03-29T11:10:00Z", "valid", "2026-03-29"),      # DST start day, 14:10 summer
         ("2026-03-28T21:59:59Z", "valid", "2026-03-28"),      # winter evening before switch
         ("2026-03-28T22:00:00Z", "expired", "2026-03-28"),
-        ("2026-12-21T14:00:00Z", "valid", "2026-12-21"),
+        ("2026-12-21T12:10:00Z", "valid", "2026-12-21"),
         ("2026-12-21T22:30:00Z", "expired", "2026-12-21"),
     ]
     for instant, status, slot_day in cases:
         cycle = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=PRIMARY, now=utc(instant))
         assert cycle.status == status, (instant, cycle.as_record())
         assert cycle.slot_local_date.isoformat() == slot_day, (instant, cycle.as_record())
-        assert cycle.slot_local_datetime.hour == 16 and cycle.slot_local_datetime.minute == 0
+        assert cycle.slot_local_datetime.hour == 14 and cycle.slot_local_datetime.minute == 10
         assert cycle.expected_forecast_date == cycle.slot_local_date + timedelta(days=1)
         assert cycle.expected_image_date == cycle.expected_forecast_date
         assert cycle.expected_quiz_date == cycle.slot_local_date
     winter = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=PRIMARY,
-                                                 now=utc("2026-10-25T14:00:00Z"))
+                                                 now=utc("2026-10-25T12:10:00Z"))
     assert winter.slot_local_datetime.utcoffset() == timedelta(hours=2)
     summer = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=PRIMARY,
-                                                 now=utc("2026-10-24T13:00:00Z"))
+                                                 now=utc("2026-10-24T11:10:00Z"))
     assert summer.slot_local_datetime.utcoffset() == timedelta(hours=3)
     # Wall times that do not exist / occur twice on DST days are never guessed.
     assert cy_cycle_date.local_slot(date(2026, 3, 29), 3, 30, NICOSIA) is None
     assert cy_cycle_date.local_slot(date(2026, 10, 25), 3, 30, NICOSIA) is None
-    assert cy_cycle_date.local_slot(date(2026, 10, 25), 16, 0, NICOSIA) is not None
+    assert cy_cycle_date.local_slot(date(2026, 10, 25), 14, 10, NICOSIA) is not None
     for schedule, hour, minute in ((RECOVERY_1645, 16, 45), (RECOVERY_1815, 18, 15)):
         cycle = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=schedule,
                                                     now=local(2026, 10, 12, 18, 30))
@@ -409,13 +412,13 @@ def resolution_contract_and_dst_boundaries() -> None:
 
 
 def workflow_and_module_schedules_agree() -> None:
-    """The guarded crons are exactly the workflow evening crons; the timetable is unchanged."""
+    """The guarded crons are exactly the workflow evening crons; recovery times remain unchanged."""
     text = (ROOT / ".github" / "workflows" / "daily_post.yml").read_text("utf-8")
     crons = re.findall(r"- cron: '([^']+)'\n\s+timezone: '([^']+)'", text)
     assert crons == [
-        ("0 6 * * *", "Asia/Nicosia"), ("15 8 * * *", "Asia/Nicosia"), ("5 12 * * *", "Asia/Nicosia"),
-        ("45 9 * * *", "Asia/Nicosia"), ("0 16 * * *", "Asia/Nicosia"), ("45 16 * * *", "Asia/Nicosia"),
-        ("15 18 * * *", "Asia/Nicosia"), ("0 12 * * *", "Asia/Nicosia"),
+        ("10 5 * * *", "Asia/Nicosia"), ("15 8 * * *", "Asia/Nicosia"), ("5 12 * * *", "Asia/Nicosia"),
+        ("45 9 * * *", "Asia/Nicosia"), ("10 14 * * *", "Asia/Nicosia"), ("45 16 * * *", "Asia/Nicosia"),
+        ("15 18 * * *", "Asia/Nicosia"), ("10 10 * * *", "Asia/Nicosia"),
     ], crons
     assert cy_cycle_date.CYCLE_TZ == "Asia/Nicosia"
     assert set(cy_cycle_date.EVENING_SCHEDULES) == set(quiz.EVENING_SCHEDULES)
@@ -427,7 +430,7 @@ def workflow_and_module_schedules_agree() -> None:
         assert 'python3 cy_cycle_date.py --github-env "$GITHUB_ENV"' in block, name
     assert "date -d tomorrow" not in recovery
     assert 'export CY_RECOVERY_TARGET_DATE="$CY_CYCLE_EXPECTED_FORECAST_DATE"' in recovery
-    assert "github.event.schedule == '0 16 * * *'" in evening
+    assert "github.event.schedule == '10 14 * * *'" in evening
     assert "github.event.schedule == '45 16 * * *' || github.event.schedule == '15 18 * * *'" in recovery
     morning = text.split("\n  morning:\n", 1)[1].split("\n  evening:\n", 1)[0]
     noon = text.split("\n  noon_fx:\n", 1)[1]
@@ -439,6 +442,7 @@ def ambiguous_metadata_and_long_delays_fail_closed() -> None:
     """Scenarios 15/16: missing/unknown/legacy schedule, naive clocks, anchor drift, >24h delays."""
     now = utc("2026-10-12T13:30:00Z")
     for schedule, reason in (("", "missing_event_schedule"), ("0 13 * * *", "unknown_evening_schedule"),
+                             ("0 16 * * *", "unknown_evening_schedule"),
                              ("*/5 * * * *", "unknown_evening_schedule"), ("garbage", "unknown_evening_schedule")):
         cycle = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=schedule, now=now)
         assert cycle.status == "ambiguous" and cycle.reason == reason, cycle.as_record()
@@ -447,27 +451,27 @@ def ambiguous_metadata_and_long_delays_fail_closed() -> None:
                                                 now=datetime(2026, 10, 12, 16, 30))
     assert naive.status == "ambiguous" and naive.reason == "naive_execution_clock"
     assert cy_cycle_date.parse_daily_cron("0 16 * * 1") is None
-    assert cy_cycle_date.parse_daily_cron("60 16 * * *") is None
+    assert cy_cycle_date.parse_daily_cron("60 14 * * *") is None
     # Anchor written at job start must match the slot recomputed by every later component.
     good = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=PRIMARY, now=now)
     later = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=PRIMARY,
                                                 now=now + timedelta(hours=2), anchor=good.env())
     assert later.is_valid and later.slot_local_datetime == good.slot_local_datetime
     for key, value, reason in (("CY_CYCLE_EVENT_SCHEDULE", RECOVERY_1645, "anchor_schedule_mismatch"),
-                               ("CY_CYCLE_SLOT_LOCAL_DATETIME", "2026-10-11T16:00:00+03:00", "anchor_slot_mismatch"),
+                               ("CY_CYCLE_SLOT_LOCAL_DATETIME", "2026-10-11T14:10:00+03:00", "anchor_slot_mismatch"),
                                ("CY_CYCLE_SLOT_LOCAL_DATETIME", "not-a-date", "anchor_slot_unreadable")):
         anchor = good.env()
         anchor[key] = value
         drift = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=PRIMARY,
                                                     now=now, anchor=anchor)
         assert drift.status == "ambiguous" and drift.reason == reason, drift.as_record()
-    # Delays: 8h30 (#2278) and >=32h land outside any publication window.
-    slot_utc = utc("2026-10-12T13:00:00Z")
-    for delay in (timedelta(hours=8, minutes=30), timedelta(hours=20), timedelta(hours=33), timedelta(hours=57)):
+    # Delays: 10h, 20h, 34h and 58h land outside any publication window.
+    slot_utc = utc("2026-10-12T11:10:00Z")
+    for delay in (timedelta(hours=10), timedelta(hours=20), timedelta(hours=34), timedelta(hours=58)):
         cycle = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=PRIMARY,
                                                     now=slot_utc + delay)
         assert cycle.status == "expired", (delay, cycle.as_record())
-    # 24h..32h is indistinguishable from the next day's on-time run: it resolves to the
+    # 24h..33h50m (exclusive) is indistinguishable from the next day's on-time run: it resolves to the
     # *later* occurrence and never re-dates the original day's cycle.
     late = cy_cycle_date.resolve_evening_cycle(event_name="schedule", event_schedule=PRIMARY,
                                                now=slot_utc + timedelta(hours=26))
@@ -485,10 +489,10 @@ def ambiguous_metadata_and_long_delays_fail_closed() -> None:
 
 
 def normal_evening_publishes_one_consistent_cycle() -> None:
-    """Scenarios 1 + 11: 16:00 run sends D+1 text/image, quiz D; every identity agrees."""
+    """Scenarios 1 + 11: 14:10 run sends D+1 text/image, quiz D; every identity agrees."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        clock = Clock(local(2026, 10, 12, 16, 0, 40))
+        clock = Clock(local(2026, 10, 12, 14, 10, 40))
         with Harness(root, clock) as h:
             result = h.run(PRIMARY_ARGV)
             assert result["code"] == 0, result["stdout"][-2000:]
@@ -499,14 +503,14 @@ def normal_evening_publishes_one_consistent_cycle() -> None:
             assert list(texts) == ["2026-10-13-evening.json"] and list(images) == ["2026-10-13-evening.json"]
             assert texts["2026-10-13-evening.json"]["target_date"] == "2026-10-13"
             assert images["2026-10-13-evening.json"]["target_date"] == "2026-10-13"
-            clock.set(local(2026, 10, 12, 16, 8))
+            clock.set(local(2026, 10, 12, 14, 18))
             quiz_result, sends = _deliver_quiz(root, schedule=PRIMARY, clock=clock,
                                                cycle_env={k: os.environ.get(k, "") for k in cy_cycle_date.ENV_KEYS})
         assert quiz_result["result"] == "quiz_sent" and len(sends) == 1, quiz_result
         receipt = json.loads(Path(quiz_result["receipt_path"]).read_text("utf-8"))
         assert Path(quiz_result["receipt_path"]).name == "2026-10-12.json"
         assert receipt["quiz_date"] == "2026-10-12" and receipt["weather_target_date"] == "2026-10-13"
-        assert receipt["cycle_slot_local_datetime"] == "2026-10-12T16:00:00+03:00"
+        assert receipt["cycle_slot_local_datetime"] == "2026-10-12T14:10:00+03:00"
         assert receipt["state"] == "sent" and receipt["telegram_message_id"] == 1791
     print("PASS normal_evening_publishes_one_consistent_cycle")
 
@@ -531,7 +535,7 @@ def delayed_before_midnight_keeps_the_same_cycle() -> None:
 
 
 def historical_2278_reproduction_publishes_nothing() -> None:
-    """Scenario 3: slot 12 Oct 16:00, start 13 Oct 00:30 -> no sends, no receipts, no quiz."""
+    """Scenario 3: slot 12 Oct 14:10, start 13 Oct 00:30 -> no sends, no receipts, no quiz."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         clock = Clock(utc("2026-10-12T21:30:32Z"))
@@ -729,7 +733,7 @@ def missing_or_ambiguous_identity_publishes_nothing() -> None:
             assert explicit["code"] == safe_module._CY_EVENING_EXIT_AMBIGUOUS
             assert _markers(explicit["stdout"], "CY_EVENING_CYCLE_AMBIGUOUS")[0]["reason"] == "explicit_date_on_scheduled_run"
             drift = h.run(PRIMARY_ARGV, anchor=False, extra_env={
-                "CY_CYCLE_EVENT_SCHEDULE": PRIMARY, "CY_CYCLE_SLOT_LOCAL_DATETIME": "2026-10-11T16:00:00+03:00"})
+                "CY_CYCLE_EVENT_SCHEDULE": PRIMARY, "CY_CYCLE_SLOT_LOCAL_DATETIME": "2026-10-11T14:10:00+03:00"})
             assert drift["code"] == safe_module._CY_EVENING_EXIT_AMBIGUOUS
             assert h.photos == [] and h.messages == [] and h.builds == 0
             assert h.receipts("text") == {} and h.receipts("image") == {}
@@ -741,7 +745,7 @@ def missing_or_ambiguous_identity_publishes_nothing() -> None:
 
 
 def manual_dispatch_morning_and_fx_are_unchanged() -> None:
-    """Scenarios 13/14: dispatch with work_date, morning 07:30 and FX 12:00 never consult the guard."""
+    """Scenarios 13/14: dispatch with work_date, morning and FX 10:10 never consult the guard."""
     real_from_env = cy_cycle_date.evening_cycle_from_environment
     calls: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -761,7 +765,7 @@ def manual_dispatch_morning_and_fx_are_unchanged() -> None:
             cy_cycle_date.evening_cycle_from_environment = tracking
             try:
                 morning = h.run(["safe_test_post.py", "--mode", "morning", "--chat-id", "777", "--send",
-                                 "--no-test-label", "--date", "2026-10-13"], schedule="0 6 * * *", anchor=False)
+                                 "--no-test-label", "--date", "2026-10-13"], schedule="10 5 * * *", anchor=False)
             finally:
                 cy_cycle_date.evening_cycle_from_environment = real_from_env
             assert morning["code"] == 0, morning["stdout"][-2000:]
@@ -773,8 +777,8 @@ def manual_dispatch_morning_and_fx_are_unchanged() -> None:
         fx_dir.mkdir()
         (fx_dir / "2026-10-13.json").write_text(json.dumps({"publication_date": "2026-10-13", "chat_type": "production",
                                                             "telegram_message_id": 2, "sent_at_utc": "x"}), "utf-8")
-        result, sends = _deliver_quiz(root, schedule="0 12 * * *", slot="fx_economy",
-                                      clock=Clock(local(2026, 10, 13, 12, 3)))
+        result, sends = _deliver_quiz(root, schedule="10 10 * * *", slot="fx_economy",
+                                      clock=Clock(local(2026, 10, 13, 10, 13)))
         assert result["result"] == "quiz_sent" and len(sends) == 1
         assert Path(result["receipt_path"]).name == "2026-10-13.json"
         record = json.loads(Path(result["receipt_path"]).read_text("utf-8"))

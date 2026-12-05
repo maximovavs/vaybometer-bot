@@ -74,11 +74,11 @@ def simulate(slot:str,bank:Path,version:str,root:Path,*,sent:list,legacy:list):
     try:
         return asyncio.run(quiz.deliver_quiz(
             slot=slot,enabled=True,event_name='schedule',
-            event_schedule='0 16 * * *' if slot=='evening_general' else '0 12 * * *',
+            event_schedule='10 14 * * *' if slot=='evening_general' else '10 10 * * *',
             chat_id='test-not-a-channel',token='test-not-a-real-token',
             bank_path=bank,bank_version=version,anchor_date_text='2026-10-07',
             weather_receipt_dir=wd,fx_receipt_dir=fd,quiz_receipt_dir=qd,
-            now=datetime.combine(DAY,time(16,1) if slot=='evening_general' else time(12,1),tzinfo=ZoneInfo('Asia/Nicosia')),
+            now=datetime.combine(DAY,time(14,11) if slot=='evening_general' else time(10,11),tzinfo=ZoneInfo('Asia/Nicosia')),
             send_poll=stub,run_id='offline',run_attempt='1'))
     finally:
         quiz.select_question=original;policy.candidate_select=original_candidate
