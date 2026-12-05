@@ -37,7 +37,7 @@ from typing import Mapping
 from zoneinfo import ZoneInfo
 
 CYCLE_TZ = "Asia/Nicosia"
-EVENING_PRIMARY_SCHEDULE = "0 16 * * *"
+EVENING_PRIMARY_SCHEDULE = "10 14 * * *"
 EVENING_RECOVERY_SCHEDULES = ("45 16 * * *", "15 18 * * *")
 EVENING_SCHEDULES = (EVENING_PRIMARY_SCHEDULE, *EVENING_RECOVERY_SCHEDULES)
 

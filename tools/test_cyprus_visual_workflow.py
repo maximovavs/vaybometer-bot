@@ -383,13 +383,13 @@ def test_daily_visual_history_cache() -> None:
     evening_post = text.index("Post evening (announce tomorrow)", evening_job)
     _assert("daily_evening_restore_before_generation", evening_restore < evening_test_restore < evening_post)
 
-    _assert("daily_schedule_morning_unchanged", "cron: '0 6 * * *'" in text)
+    _assert("daily_schedule_morning_migrated", "cron: '10 5 * * *'" in text)
     _assert("daily_schedule_morning_recovery", "cron: '45 9 * * *'" in text)
     _assert("daily_recovery_guard", "github.event.schedule == '45 9 * * *'" in text)
     _assert("daily_delivery_skip_log", "CY_MORNING_DELIVERY_SKIP" in text)
     _assert("daily_morning_failure_artifact", "Upload Cyprus morning diagnostics" in text)
-    _assert("daily_schedule_evening_unchanged", "cron: '0 16 * * *'" in text)
-    _assert("daily_schedule_fx_unchanged", "cron: '0 12 * * *'" in text)
+    _assert("daily_schedule_evening_migrated", "cron: '10 14 * * *'" in text)
+    _assert("daily_schedule_fx_migrated", "cron: '10 10 * * *'" in text)
     _assert("daily_schedule_morning_image_recovery", "cron: '15 8 * * *'" in text)
     _assert("daily_schedule_evening_image_recovery", "cron: '45 16 * * *'" in text)
     _assert("daily_schedule_evening_late_image_recovery", "cron: '15 18 * * *'" in text)
@@ -414,8 +414,8 @@ def test_daily_production_text_idempotency_guard_is_trigger_agnostic() -> None:
     _assert("workflow_dispatch_preserved", "workflow_dispatch:" in daily)
     _assert("workflow_dispatch_morning_preserved", "run_morning:" in daily)
     _assert("workflow_dispatch_evening_preserved", "run_evening:" in daily)
-    _assert("native_morning_cron_preserved", "cron: '0 6 * * *'" in daily)
-    _assert("native_evening_cron_preserved", "cron: '0 16 * * *'" in daily)
+    _assert("native_morning_cron_migrated", "cron: '10 5 * * *'" in daily)
+    _assert("native_evening_cron_migrated", "cron: '10 14 * * *'" in daily)
     print("PASS daily_production_text_idempotency_guard_is_trigger_agnostic")
 
 def test_safe_test_visual_history_cache() -> None:
@@ -460,7 +460,7 @@ def test_evening_waits_for_morning_without_losing_dispatch_paths() -> None:
     evening = _block(text, "  evening:", "  noon_fx:")
     _assert("evening_needs_morning", "needs: morning" in evening)
     _assert("evening_always_condition", "always() &&" in evening)
-    _assert("evening_schedule_still_allowed", "github.event.schedule == '0 16 * * *'" in evening)
+    _assert("evening_schedule_still_allowed", "github.event.schedule == '10 14 * * *'" in evening)
     _assert("evening_manual_still_allowed", "github.event.inputs.run_evening == 'true'" in evening)
     _assert("evening_no_morning_gate", "github.event.inputs.run_morning" not in evening)
     print("PASS evening_waits_for_morning_without_losing_dispatch_paths")
@@ -1288,7 +1288,7 @@ def test_culture_quiz_workflow_contract() -> None:
     evening = _block(text, "  evening:", "  morning_image_recovery:")
     evening_quiz = _block(evening, "Post Cyprus Culture quiz", "Upload Cyprus image diagnostics")
     _assert("quiz_after_evening_weather", evening.index("Post evening (announce tomorrow)") < evening.index("Post Cyprus Culture quiz"))
-    _assert("quiz_evening_natural", "github.event.schedule == '0 16 * * *'" in evening_quiz)
+    _assert("quiz_evening_natural", "github.event.schedule == '10 14 * * *'" in evening_quiz)
     _assert("quiz_evening_non_blocking", "continue-on-error: true" in evening_quiz)
     _assert("quiz_evening_slot", "python cyprus_culture_quiz.py --slot evening_general" in evening_quiz)
 
@@ -1301,7 +1301,7 @@ def test_culture_quiz_workflow_contract() -> None:
     noon = text[text.index("  noon_fx:"):]
     _assert("fx_quiz_after_fx", noon.index("Post FX Market Pulse only") < noon.index("Post Cyprus Culture FX economy quiz"))
     fx_quiz = noon[noon.index("Post Cyprus Culture FX economy quiz"):]
-    _assert("fx_quiz_natural_only", "github.event_name == 'schedule'" in fx_quiz and "github.event.schedule == '0 12 * * *'" in fx_quiz)
+    _assert("fx_quiz_natural_only", "github.event_name == 'schedule'" in fx_quiz and "github.event.schedule == '10 10 * * *'" in fx_quiz)
     _assert("fx_quiz_non_blocking", "continue-on-error: true" in fx_quiz)
     _assert("fx_quiz_slot", "python cyprus_culture_quiz.py --slot fx_economy" in fx_quiz)
     _assert("fx_quiz_cache", ".cache/cy_quiz_delivery/fx_economy" in noon)

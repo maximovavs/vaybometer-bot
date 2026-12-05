@@ -2,8 +2,8 @@ name: Daily VayboMeter (Cyprus)
 
 on:
   schedule:
-    # Утренний пост: 06:00 по времени Кипра, с автоматическим переходом лето/зима
-    - cron: '0 6 * * *'
+    # Утренний пост: 05:10 по времени Кипра, с автоматическим переходом лето/зима
+    - cron: '10 5 * * *'
       timezone: 'Asia/Nicosia'
     # Recovery: дослать только утреннюю картинку, если текст уже ушёл
     - cron: '15 8 * * *'
@@ -14,8 +14,8 @@ on:
     # Recovery утреннего поста, если primary schedule/job не стартовал на runner
     - cron: '45 9 * * *'
       timezone: 'Asia/Nicosia'
-    # Вечерний пост: 16:00 по времени Кипра, с автоматическим переходом лето/зима
-    - cron: '0 16 * * *'
+    # Вечерний пост: 14:10 по времени Кипра, с автоматическим переходом лето/зима
+    - cron: '10 14 * * *'
       timezone: 'Asia/Nicosia'
     # Recovery: дослать только вечернюю картинку, если текст уже ушёл
     - cron: '45 16 * * *'
@@ -23,8 +23,8 @@ on:
     # Late recovery for delayed evening text posts
     - cron: '15 18 * * *'
       timezone: 'Asia/Nicosia'
-    # Курсы валют: 12:00 по времени Кипра
-    - cron: '0 12 * * *'
+    # Курсы валют: 10:10 по времени Кипра
+    - cron: '10 10 * * *'
       timezone: 'Asia/Nicosia'
   workflow_dispatch:
     inputs:
@@ -146,7 +146,7 @@ jobs:
     if: >
       (
         github.event_name == 'schedule' &&
-        (github.event.schedule == '0 6 * * *' || github.event.schedule == '45 9 * * *')
+        (github.event.schedule == '10 5 * * *' || github.event.schedule == '45 9 * * *')
       ) ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.run_morning == 'true')
     steps:
@@ -381,7 +381,7 @@ jobs:
 
           event_schedule = (os.getenv("GITHUB_EVENT_SCHEDULE") or "").strip()
           target_date = cy_morning_target_date(wd, os.getenv("TZ", "Asia/Nicosia"))
-          if scheduled_run and event_schedule in ("0 6 * * *", "45 9 * * *"):
+          if scheduled_run and event_schedule in ("10 5 * * *", "45 9 * * *"):
               receipt_path = cy_morning_delivery_path(target_date)
               print(f"CY_MORNING_DELIVERY_TARGET_DATE: {target_date}")
               print(f"CY_MORNING_DELIVERY_RECEIPT_PATH: {receipt_path}")
@@ -481,7 +481,7 @@ jobs:
     if: >
       always() &&
       (
-        (github.event_name == 'schedule' && github.event.schedule == '0 16 * * *') ||
+        (github.event_name == 'schedule' && github.event.schedule == '10 14 * * *') ||
         (github.event_name == 'workflow_dispatch' && github.event.inputs.run_evening == 'true')
       )
     steps:
@@ -656,7 +656,7 @@ jobs:
         if: >
           always() &&
           github.event_name == 'schedule' &&
-          github.event.schedule == '0 16 * * *'
+          github.event.schedule == '10 14 * * *'
         continue-on-error: true
         run: python cyprus_culture_quiz.py --slot evening_general
 
@@ -901,10 +901,10 @@ jobs:
           retention-days: 30
 
   noon_fx:
-    name: Noon FX only (12:00 local)
+    name: Daily FX only (10:10 local)
     runs-on: ubuntu-latest
     if: >
-      (github.event_name == 'schedule' && github.event.schedule == '0 12 * * *') ||
+      (github.event_name == 'schedule' && github.event.schedule == '10 10 * * *') ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.run_noon_fx == 'true')
     env:
       FX_FORCE: "1"
@@ -950,7 +950,7 @@ jobs:
           pip install -r requirements.txt
           pip install "aiogram>=3,<4"
 
-      - name: Post FX Market Pulse only (12:00 local)
+      - name: Post FX Market Pulse only (10:10 local)
         shell: bash
         run: |
           python <<'PY'
@@ -982,6 +982,6 @@ jobs:
       - name: Post Cyprus Culture FX economy quiz
         if: >
           github.event_name == 'schedule' &&
-          github.event.schedule == '0 12 * * *'
+          github.event.schedule == '10 10 * * *'
         continue-on-error: true
         run: python cyprus_culture_quiz.py --slot fx_economy
