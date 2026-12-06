@@ -885,4 +885,53 @@ def parse_visual_context_cy(
     )
 
 
+def has_forecast_scene_haze(ctx: VisualContextCY) -> bool:
+    """Narrow provider-only exception for explicit legacy morning haze forecasts.
+
+    This is not a sky classification or a curated asset route. The existing
+    parser's scene_haze_lines already exclude named inland haze from coastal
+    scenes. Require positive forecast wording as well: that list alone also
+    contains advice, negations and other non-forecast mentions.
+    """
+    expected_period = {"morning": "current_morning", "evening": "tomorrow_morning"}.get(ctx.post_type)
+    if (
+        expected_period is None
+        or ctx.primary_weather != "unknown"
+        or ctx.weather_main != "unknown"
+        or not ctx.visibility_haze
+        or ctx.visibility_condition != "clear"
+        or ctx.visibility_forecast_window != "none"
+        or ctx.visual_forecast_period != expected_period
+    ):
+        return False
+    lines = ctx.evidence.get("scene_haze_lines", ())
+    if not isinstance(lines, (list, tuple)) or not lines:
+        return False
+    qualifiers = r"(?:(?:местами|локальная|л[её]гкая|влажная|небольшая)\s+)*"
+    timing = r"утром\s+" if ctx.post_type == "morning" else r"завтра\s+утром\s+"
+    haze = r"дымка(?:\s*/\s*туман)?"
+    description = timing + qualifiers + haze
+    if ctx.post_type == "morning":
+        description = r"(?:" + description + "|" + qualifiers + r"утренняя\s+" + qualifiers + haze + ")"
+    # Only permit the legacy factual qualifier/measurement suffixes; do not
+    # turn an arbitrary sentence containing haze into affirmative evidence.
+    number = r"\d+(?:[.,]\d+)?"
+    suffix = (r"(?:,\s*aqi\s+" + number
+              + r"(?:\s*[,/]\s*pm[₂2][.．][₅5]\s+" + number
+              + r"\s*[,/]\s*pm[₁1][₀0]\s+" + number + r")?)?"
+              + r"(?:,\s*море\s+(?:спокойно|у побережья))?\s*[.!]?")
+    for raw in lines:
+        if not isinstance(raw, str):
+            return False
+        line = raw.strip().lower().removeprefix("🌫").strip()
+        if ":" in line:
+            label, line = (part.strip() for part in line.split(":", 1))
+            city = next((key for key, aliases in _CITY_ALIASES.items() if label in aliases), None)
+            if city is None or (ctx.coastal_focus and city not in _COASTAL_CITIES):
+                return False
+        if not re.fullmatch(description + suffix, line):
+            return False
+    return True
+
+
 __all__ = ["VisualContextCY", "parse_visual_context_cy"]

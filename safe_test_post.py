@@ -471,6 +471,8 @@ def cy_morning_image_phase_for_result(image_result: str) -> str:
         "skipped_duplicate_before_send": "image_skipped",
         "skipped_duplicate_local_weather_card": "image_skipped",
         "skipped_duplicate_local_informative_cover": "image_skipped",
+        "skipped_unknown_weather": "image_skipped",
+        "skipped_no_compatible_fallback": "image_skipped",
         "skipped_slot_expired": "image_skipped",
     }.get(str(image_result or "unknown"), "image_result")
 
@@ -2362,6 +2364,8 @@ async def _build_safe_test_image(
             record_cyprus_visual_publication,
             sha256_file,
         )
+        from curated_fallback_cy import scenario_for_context
+        from visual_context_cy import has_forecast_scene_haze
         from cyprus_image_recovery import (
             LOCAL_INFORMATIVE_COVER_VERSION,
             load_provider_health,
@@ -2400,6 +2404,8 @@ async def _build_safe_test_image(
             post_type=mode,
             visibility_metadata=visibility_metadata,
         )
+        curated_fallback_eligible = scenario_for_context(canonical_visual_context) != "unknown"
+        provider_eligible = curated_fallback_eligible or has_forecast_scene_haze(canonical_visual_context)
         lifecycle_stage = "orchestration"
 
         history_namespace = "test" if send_image_to_test else "prod" if send_image_to_chat else "test"
@@ -2628,6 +2634,24 @@ async def _build_safe_test_image(
                             history_count_before=before_history_count,
                         )
                         return {"result": "skipped_no_text_receipt", "message_ids": []}
+            # Provider-only haze can be factual even without a compatible atlas
+            # asset. Keep receipt/ambiguous-delivery guards above the weather gate.
+            if not provider_eligible:
+                final_reason = "skipped_unknown_weather"
+                print(f"CY_SAFE_IMAGE_RESULT: {final_reason}")
+                _cy_write_image_diagnostics(
+                    mode=mode,
+                    target_date=target_date_for_diag,
+                    result=final_reason,
+                    prompt_metadata=metadata,
+                    attempts=attempts,
+                    telegram_attempts=telegram_attempts,
+                    write_history_path=write_history_path,
+                    reference_history_paths=reference_history_paths,
+                    history_count_before=before_history_count,
+                    generation_summary=_generation_summary(final_reason),
+                )
+                return {"result": final_reason, "message_ids": [], **_generation_summary(final_reason)}
             print(f"\nCY_SAFE_IMAGE_ATTEMPT: {generation_attempt + 1}/5")
             print("CY_SAFE_IMAGE_PROMPT_BEGIN")
             print(prompt)
@@ -2636,7 +2660,9 @@ async def _build_safe_test_image(
             print(f"CY_SAFE_IMAGE_CACHE_KEY: {cache_key}")
             logging.info("Cyprus visual cache key: %s", cache_key)
 
-            force_regenerate = bool(image_only_recovery)
+            # A newly eligible unknown-sky haze decision must not reuse a
+            # candidate cached under an older weather truth contract.
+            force_regenerate = bool(image_only_recovery or not curated_fallback_eligible)
             nonce = ""
             if force_regenerate:
                 nonce = "|".join(
@@ -3136,6 +3162,23 @@ async def _build_safe_test_image(
                 and network_backends_exhausted
             )
             fallback_allowed = primary_fallback_allowed or recovery_fallback_allowed
+            if fallback_allowed and not curated_fallback_eligible:
+                final_reason = "skipped_no_compatible_fallback"
+                print(f"CY_SAFE_IMAGE_RESULT: {final_reason}")
+                _cy_write_image_diagnostics(
+                    mode=mode,
+                    target_date=target_date_for_diag,
+                    result=final_reason,
+                    prompt_metadata=last_metadata,
+                    attempts=attempts,
+                    telegram_attempts=telegram_attempts,
+                    write_history_path=write_history_path,
+                    reference_history_paths=reference_history_paths,
+                    history_count_before=before_history_count,
+                    generation_summary=_generation_summary(final_reason),
+                )
+                return {"result": final_reason, "message_ids": [], "attempts": attempts,
+                        **_generation_summary(final_reason)}
             if fallback_allowed:
                 local_metadata = dict(last_metadata or {})
                 local_metadata.update(
