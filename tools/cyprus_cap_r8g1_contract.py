@@ -275,7 +275,12 @@ def _inspect_captured_pair(*, atom: bytes, cap_by_url: Mapping[str, bytes],
             expires = _time(_one_text(info, f'{{{CAP}}}expires'))
             if expires is None or any(t is None for t in starts):
                 return unknown('UNKNOWN_CAP_TIME_WINDOW')
-            if not (sent <= starts[0] <= starts[1] < expires):
+            # CAP 1.2 distinguishes effective information from message origination.
+            # Authentic Cyprus Argos Alert: effective precedes sent by one second.
+            # Bounded compatibility only; keep onset >= sent and expiry ordering.
+            if not (starts[0] <= starts[1] < expires and sent <= starts[1]
+                    and (sent <= starts[0] or (msg_type == 'Alert'
+                         and sent - starts[0] <= timedelta(seconds=1)))):
                 return unknown('UNKNOWN_CAP_TIME_ORDER')
             event = _one_text(info, f'{{{CAP}}}event')
             severity = _one_text(info, f'{{{CAP}}}severity')
