@@ -93,6 +93,9 @@ AIR_ONLY_MESSAGE = """🌅 Кипр завтра (22.07.2026)
 """
 
 
+CLEAR_AIR_MESSAGE = AIR_ONLY_MESSAGE.replace("🏭", "🏙 Лимассол: ясно.\n🏭", 1)
+
+
 ISLAND_GUST_MESSAGE = """🌅 Кипр завтра (23.07.2026)
 🏙 Никосия — 36/24 °C • переменная облачность • порывы до 17.5 м/с.
 ✅ План завтра: проверить порывы перед выездом.
@@ -261,7 +264,7 @@ def local_informative_cover_is_valid_deterministic_and_factual() -> None:
 
 def informative_cover_long_facts_fit_pixel_bounds() -> None:
     fixtures = (
-        ("air", AIR_ONLY_MESSAGE, "🏭 ВОЗДУХ СЕЙЧАС: AQI 25 · ХОРОШИЙ"),
+        ("air", CLEAR_AIR_MESSAGE, "🏭 ВОЗДУХ СЕЙЧАС: AQI 25 · ХОРОШИЙ"),
         ("gust", ISLAND_GUST_MESSAGE, "💨 ПОРЫВЫ ДО 17.5 М/С НА ОСТРОВЕ"),
         ("hottest", LONGEST_HOTTEST_CITY_MESSAGE, "🔥 ДО 39.5° · АЙЯ-НАПА"),
         ("three", PROBLEM_EVENING_MESSAGE, "🔥 ДО 38° В НИКОСИИ"),
@@ -1390,6 +1393,8 @@ def _run_stage_failure_case(
     repeat_recovery: bool = False,
     break_presentation: bool = False,
     semantic_qa_evaluator: object = False,
+    message: str = EVENING_MESSAGE,
+    seed_stale_provider_cache: bool = False,
 ) -> dict:
     """Drive _build_safe_test_image with one lifecycle stage failing; return diagnostics.
 
@@ -1553,9 +1558,15 @@ def _run_stage_failure_case(
         if break_receipt_after_first:
             safe_module._cy_write_image_delivery_receipt = guarded_receipt_writer
 
+        if seed_stale_provider_cache:
+            decision = image_prompt_cy_scene.build_cyprus_visual_decision(message, post_type="evening")
+            stale_path = safe_module._cy_safe_image_output_path(decision.style_name)
+            stale_path.parent.mkdir(parents=True, exist_ok=True)
+            stale_path.write_bytes(b"stale-provider-image-must-not-be-reused")
+
         result = asyncio.run(
             safe_module._build_safe_test_image(
-                EVENING_MESSAGE,
+                message,
                 "evening",
                 generate_image=True,
                 send_image_to_test=False,
@@ -1565,6 +1576,8 @@ def _run_stage_failure_case(
                 provider_semantic_qa_evaluator=semantic_qa_evaluator,
             )
         )
+        if seed_stale_provider_cache:
+            assert stale_path.read_bytes() == b"stale-provider-image-must-not-be-reused"
         diagnostics = json.loads(
             (tmp / "cy_image_diagnostics" / "2026-07-16-evening" / "image_result.json").read_text("utf-8")
         )
@@ -1580,7 +1593,7 @@ def _run_stage_failure_case(
             safe_module._cy_write_image_delivery_receipt = old_receipt_writer
             repeat_result = asyncio.run(
                 safe_module._build_safe_test_image(
-                    EVENING_MESSAGE,
+                    message,
                     "evening",
                     generate_image=True,
                     send_image_to_test=False,
@@ -1824,7 +1837,7 @@ def informative_cover_variants_rotate_and_keep_preview_contrast() -> None:
         preview_hashes: set[str] = set()
         for day in range(15, 24):
             result = render_local_informative_cover(
-                AIR_ONLY_MESSAGE,
+                CLEAR_AIR_MESSAGE,
                 target_date=f"2026-07-{day:02d}",
                 post_type="morning",
                 output_path=tmp / f"clear-{day}.png",
@@ -2733,8 +2746,212 @@ def ai_presentation_failure_falls_through_to_existing_local_cover() -> None:
         assert outcome["receipt"]["backend"] == "local_informative_cover"
 
 
+def unknown_weather_truth_and_curated_routes() -> None:
+    from curated_fallback_cy import scenario_for_context, select_asset
+    from image_prompt_cy_scene import build_cyprus_visual_decision
+    from visual_context_cy import VisualContextCY
+
+    # Run 47521787179: current observation, good visibility, unknown daytime sky.
+    # This synthetic reconstruction uses the saved observation, not a live forecast.
+    for mode, message in (
+        ("morning", "Кипр сегодня (05.12.2026)\nЛимассол: 20/9 °C, порывы до 6 м/с."),
+        ("evening", "Кипр завтра (06.12.2026)\nЛимассол: 20/9 °C, порывы до 6 м/с."),
+    ):
+        for code in (0, 3):
+            metadata = {
+                "condition": "clear", "weather_code": code,
+                "weather_code_source": "current", "location_label": "Лимассол",
+                "current_visibility_m": 14200, "target_date": "2026-12-05",
+                "observation_time": "2026-12-05T14:45:00+02:00",
+            }
+            decision = build_cyprus_visual_decision(message, post_type=mode, visibility_metadata=metadata)
+            assert decision.metadata["primary_weather"] == "unknown"
+            assert scenario_for_context(decision.context) == "unknown"
+            positive = decision.prompt.split(". Avoid: ", 1)[0].lower()
+            assert "clear mediterranean sky" not in positive
+            assert "unknown and mostly dry" not in positive
+            assert "pale blue sky" not in positive
+    cases = (
+        ("unknown", {}, "unknown"),
+        ("unknown", {"visual_forecast_period": "sunset"}, "unknown"),
+        ("unknown", {"visibility_condition": "reduced_visibility"}, "unknown"),
+        ("clear", {}, "clear"),
+        ("clear", {"visual_forecast_period": "sunset"}, "sunset"),
+        ("cloudy", {}, "overcast"),
+        ("mixed", {}, "partly_cloudy"),
+        ("rain", {"actual_precipitation": True}, "rain"),
+        ("unknown", {"explicit_storm": True}, "thunderstorm"),
+        ("fog", {"visibility_condition": "fog"}, "fog"),
+        ("dusty", {"visibility_condition": "dust_haze"}, "dust"),
+        ("unknown", {"strong_wind": True}, "strong_wind"),
+    )
+    for weather_main, flags, expected in cases:
+        ctx = VisualContextCY(weather_main=weather_main, primary_weather=weather_main, **flags)
+        assert scenario_for_context(ctx) == expected, (weather_main, flags, expected)
+        if expected == "unknown":
+            try:
+                select_asset(ctx, target_date="2026-12-05", post_type="morning")
+            except ValueError as exc:
+                assert "no approved neutral" in str(exc)
+            else:
+                raise AssertionError("unknown weather selected a curated asset")
+        else:
+            scenario, asset_id, pool = select_asset(ctx, target_date="2026-12-05", post_type="morning")
+            assert scenario == expected and asset_id in pool
+
+
+def unknown_weather_skips_generation_without_delivery() -> None:
+    from unittest.mock import patch
+    import weather
+
+    # Real orchestration, mocked I/O. No generated image, no QA, no Telegram API.
+    with (
+        patch.object(weather, "load_cyprus_visibility_diagnostics", return_value=None),
+        patch.object(cyprus_visual_dedup, "ensure_pillow_for_visual_dedup", return_value=True),
+        patch.object(cyprus_visual_dedup, "load_cyprus_visual_history", return_value=[]),
+        patch.object(cyprus_visual_dedup, "load_cyprus_visual_reference_history", return_value=[]),
+        patch.object(cyprus_visual_dedup, "record_cyprus_visual_publication") as history,
+        patch.object(cyprus_image_recovery, "load_provider_health", return_value={"providers": {}}),
+        patch.object(imagegen, "generate_astro_image_outcome_with_exclusions", side_effect=AssertionError("provider called")) as provider,
+        patch.object(cyprus_image_recovery, "render_local_informative_cover", side_effect=AssertionError("renderer called")) as renderer,
+        patch.object(cyprus_provider_image_qa, "evaluate_cyprus_provider_image_qa", side_effect=AssertionError("QA called")) as qa,
+        patch.object(safe_module, "Bot", side_effect=AssertionError("Telegram called")) as bot,
+        patch.object(safe_module, "TOKEN", "fixture-token"),
+        patch.object(safe_module, "_cy_is_production_image_send", return_value=True),
+        patch.object(safe_module, "_cy_write_image_delivery_receipt") as receipt,
+        patch.object(safe_module, "_cy_write_image_diagnostics") as diagnostics,
+    ):
+        haze_message = "Кипр завтра (22.07.2026)\nЛимассол: +31°, ветер 3 м/с.\nЗавтра утром местами дымка."
+        cases = (
+            (AIR_ONLY_MESSAGE, False, "", True, False, "skipped_unknown_weather"),
+            (AIR_ONLY_MESSAGE, True, "", True, False, "skipped_receipt_exists"),
+            (AIR_ONLY_MESSAGE, False, safe_module.photo_delivery.DELIVERY_UNKNOWN, True, True, "skipped_delivery_unknown"),
+            (AIR_ONLY_MESSAGE, False, "", False, True, "skipped_no_text_receipt"),
+            (AIR_ONLY_MESSAGE, False, "", True, True, "skipped_unknown_weather"),
+            (haze_message, True, "", True, False, "skipped_receipt_exists"),
+            (haze_message, False, safe_module.photo_delivery.DELIVERY_UNKNOWN, True, True, "skipped_delivery_unknown"),
+            (haze_message, False, "", False, True, "skipped_no_text_receipt"),
+        )
+        for text, delivered, state, text_delivered, recovery, expected in cases:
+            with (
+                patch.object(safe_module, "is_valid_cy_image_receipt", return_value=delivered),
+                patch.object(safe_module, "cy_image_delivery_state", return_value=state),
+                patch.object(safe_module, "has_valid_cy_text_delivery", return_value=text_delivered),
+            ):
+                result = asyncio.run(safe_module._build_safe_test_image(
+                    text, "evening", generate_image=True,
+                    send_image_to_test=False, send_image_to_chat=True, image_chat_id=777,
+                    image_only_recovery=recovery, provider_semantic_qa_evaluator=None,
+                ))
+            assert result["result"] == expected, result
+            assert result["message_ids"] == []
+            assert safe_module.cy_morning_image_phase_for_result(expected) == "image_skipped"
+            assert diagnostics.call_args.kwargs["result"] == expected
+            if expected == "skipped_unknown_weather":
+                assert result["backend_call_count"] == 0
+                assert diagnostics.call_args.kwargs["prompt_metadata"]["primary_weather"] == "unknown"
+        for guard in (provider, renderer, qa, bot, receipt, history):
+            guard.assert_not_called()
+
+    # The existing text transport remains usable after a deliberate image skip.
+    class TextOnlyBot:
+        async def send_message(self, **_kwargs):
+            return types.SimpleNamespace(message_id=82001)
+
+    assert asyncio.run(safe_module._send_telegram_text_chunks(
+        TextOnlyBot(), chat_id=777, chunks=["Кипр завтра"], add_test_label=False,
+    )) == [82001]
+
+
+def forecast_scene_haze_provider_only_contract() -> None:
+    from curated_fallback_cy import scenario_for_context, select_asset
+    from image_prompt_cy_scene import build_cyprus_visual_decision
+    from visual_context_cy import has_forecast_scene_haze
+
+    header = "Кипр сегодня (27.06.2026)\nЛимассол: +31°, ветер 3 м/с.\n"
+    positive = (
+        "Утром местами локальная дымка/туман, AQI 35, PM₂.₅ 8, PM₁₀ 14.",
+        "Ларнака: локальная утренняя дымка/туман, AQI 40, море у побережья.",
+        "Ларнака: утром локальная дымка, море спокойно.",
+    )
+    for line in positive:
+        d = build_cyprus_visual_decision(header + line + "\n🌊 Море: волна спокойная.", post_type="morning")
+        assert d.context.primary_weather == "unknown"
+        assert has_forecast_scene_haze(d.context), line
+        assert scenario_for_context(d.context) == "unknown"
+        assert "soft humid haze" in d.prompt.lower()
+        assert "clear mediterranean sky" not in d.prompt.lower()
+        try:
+            select_asset(d.context, target_date="2026-06-27", post_type="morning")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("legacy haze must not choose a clear or fog asset")
+    for line in (
+        "Утром дымка не ожидается.",
+        "Утром возможна дымка.",
+        "Вчера утром местами дымка.",
+        "Сейчас дымка.",
+        "Утром проверить видимость при дымке.",
+        "Троодос: утром местами дымка.",
+        "Москва: утром местами дымка.",
+        "Утром местами дымка.\nУтром дымка не ожидается.",
+        "✅ План: утром местами дымка.",
+    ):
+        d = build_cyprus_visual_decision(header + line, post_type="morning")
+        assert not has_forecast_scene_haze(d.context), line
+    for line, eligible in (("Завтра утром местами дымка.", True),
+                           ("Утром местами дымка.", False),
+                           ("Сегодня утром местами дымка.", False)):
+        d = build_cyprus_visual_decision("Кипр завтра (16.07.2026)\nЛимассол: +31°, ветер 3 м/с.\n" + line,
+                                         post_type="evening")
+        assert has_forecast_scene_haze(d.context) == eligible, line
+        assert scenario_for_context(d.context) == "unknown"
+
+
+def haze_provider_success_and_failure_without_unsafe_fallback() -> None:
+    from unittest.mock import patch
+    import weather
+
+    message = "Кипр завтра (16.07.2026)\nЛимассол: +31°, ветер 3 м/с.\nЗавтра утром местами локальная дымка/туман.\n🌊 Море: волна спокойная."
+    with (patch.object(weather, "load_cyprus_visibility_diagnostics", return_value=None),
+          patch.object(cyprus_image_recovery, "render_local_informative_cover",
+                       side_effect=AssertionError("unsafe curated renderer called")) as renderer):
+        with tempfile.TemporaryDirectory() as name:
+            ok = _run_stage_failure_case(Path(name), message=message, seed_stale_provider_cache=True,
+                                         repeat_after_failure=True,
+                                         semantic_qa_evaluator=lambda *_a, **_kw: _semantic_qa_checks())
+        assert ok["result"]["result"] == "sent", ok["result"]
+        assert ok["result"]["backend"] == "pollinations"
+        assert ok["result"]["backend_call_count"] >= 1
+        assert ok["receipt"]["telegram_message_id"] == 4242
+        assert ok["photo_calls"] == 1
+        assert ok["repeat_result"]["result"] == "skipped_receipt_exists"
+        for kwargs in (
+            {"force_provider_failure": True},
+            {"semantic_qa_evaluator": lambda *_a, **_kw: _semantic_qa_checks(weather_compatible=False)},
+            {"semantic_qa_evaluator": lambda *_a, **_kw: {"checks": {}}},
+        ):
+            with tempfile.TemporaryDirectory() as name:
+                failed = _run_stage_failure_case(Path(name), message=message, seed_stale_provider_cache=True, **kwargs)
+            result = failed["result"]
+            assert result["result"] == "skipped_no_compatible_fallback", result
+            assert result["backend_call_count"] >= 1
+            assert result["message_ids"] == []
+            assert failed["receipt"] is None and failed["photo_calls"] == 0
+            assert failed["history_entries"] == []
+            assert result["local_fallback_generated"] is False
+            assert result["local_render_failed"] is False
+            assert safe_module.cy_morning_image_phase_for_result(result["result"]) == "image_skipped"
+        renderer.assert_not_called()
+
+
 def main() -> None:
     checks = (
+        forecast_scene_haze_provider_only_contract,
+        haze_provider_success_and_failure_without_unsafe_fallback,
+        unknown_weather_truth_and_curated_routes,
+        unknown_weather_skips_generation_without_delivery,
         provider_semantic_qa_structured_verdicts_are_deterministic,
         provider_semantic_qa_fenced_json_sdk_contract,
         provider_semantic_qa_json_decode_diagnostics_are_bounded_and_classified,

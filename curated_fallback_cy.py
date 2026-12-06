@@ -86,6 +86,10 @@ def scenario_for_context(ctx: Any) -> str:
         return "overcast"
     if primary in {"mixed", "partly_cloudy"}:
         return "partly_cloudy"
+    # Time of day and good visibility do not establish clear sky. Preserve
+    # the confirmed hazard/heat/cloud scenarios above; fail closed otherwise.
+    if primary != "clear":
+        return "unknown"
     period = str(getattr(ctx, "visual_forecast_period", "") or "").lower()
     if any(token in period for token in ("sunset", "twilight")):
         return "sunset"
@@ -93,6 +97,8 @@ def scenario_for_context(ctx: Any) -> str:
 
 def select_asset(ctx: Any, *, target_date: str, post_type: str) -> tuple[str, str, tuple[str, ...]]:
     scenario = scenario_for_context(ctx)
+    if scenario == "unknown":
+        raise ValueError("unknown Cyprus weather has no approved neutral curated asset")
     pool = _SCENARIO_POOLS[scenario]
     seed = hashlib.sha256(f"{target_date}|{post_type}|{scenario}|{CATALOG_VERSION}".encode("utf-8")).digest()
     asset_id = pool[int.from_bytes(seed[:4], "big") % len(pool)]

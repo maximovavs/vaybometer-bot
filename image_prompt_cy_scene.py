@@ -864,6 +864,10 @@ def _compact_time_cue(
             return prefix + "Neutral early morning daylight filtered by dry suspended particles"
         if ctx.visibility_condition == "mixed_visibility":
             return prefix + "Soft neutral early morning daylight through a muted grey mixed atmosphere"
+    if ctx.weather_main == "unknown" and ctx.visual_forecast_period in {
+        "representative_daytime", "current_morning", "tomorrow_morning",
+    }:
+        return "Natural Cyprus daylight without assuming sky conditions"
     if ctx.visual_forecast_period == "representative_daytime":
         cue = "Bright representative Cyprus daytime, warm or neutral Mediterranean daylight and natural shadows"
         if ctx.uv_level in {"high", "extreme"}:
@@ -913,6 +917,8 @@ def _compact_weather_cue(ctx: VisualContextCY, scene: SceneCuesCY) -> str:
         return "Strong wind-alert cloud structure over a dry Cyprus landscape, without invented precipitation"
     if ctx.weather_main == "cloudy":
         return "Layered Mediterranean cloud cover"
+    if ctx.weather_main == "unknown":
+        return "Sky conditions unspecified"
     if diagnostics.get("severe_wind_rule"):
         return "Layered wind-driven Mediterranean clouds over dry coastal surfaces"
     if ctx.weather_main == "mixed":
@@ -1048,7 +1054,10 @@ def _weather_truth_block(ctx: VisualContextCY) -> str:
         "evening": "explicitly forecast evening period",
         "overnight": "explicitly forecast overnight period",
     }
-    dry_suffix = " and mostly dry" if not ctx.actual_precipitation else " with confirmed precipitation"
+    dry_suffix = (
+        " with confirmed precipitation" if ctx.actual_precipitation
+        else "" if ctx.primary_weather == "unknown" else " and mostly dry"
+    )
     facts = [
         f"forecast period: {period_labels.get(ctx.visual_forecast_period, ctx.visual_forecast_period)}",
         f"primary weather: {ctx.primary_weather}{dry_suffix}",
@@ -1097,7 +1106,11 @@ def _weather_truth_block(ctx: VisualContextCY) -> str:
     if not priorities:
         priorities.append("factual Cyprus weather")
     if not must_show:
-        must_show.append("dry Cyprus landscape in natural forecast-period light")
+        must_show.append(
+            "Cyprus landscape without unverified weather claims"
+            if ctx.primary_weather == "unknown"
+            else "dry Cyprus landscape in natural forecast-period light"
+        )
     return (
         "WEATHER TRUTH:\n- "
         + ";\n- ".join(facts)
