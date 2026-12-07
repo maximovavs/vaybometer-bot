@@ -541,13 +541,28 @@ def _outage_rewrite_marine(line: str) -> str:
         r'\g<lead>безопасность не подтверждена', line, count=1)
     if rewritten != line:
         return rewritten
+    # The K9 parser preserves the complete known production suffix, including
+    # compass/shore, kit, measurements, time and location. Prefer it over the
+    # legacy extraction even when neither a clock nor a spot is present.
+    if match := _EMPTY_EXCELLENT_PREFIX.fullmatch(line):
+        # Preserve the accepted legacy direction-only wording in outage (also
+        # required by SURF_CARRY_OVER_EVENING for a single activity).
+        direction_only = re.fullmatch(
+            rf'(?P<sports>{_EMPTY_SPORT_GROUP})(?P<direction>{_EMPTY_DIRECTION})',
+            match.group('facts'), re.I)
+        if direction_only and 'ветер,' in direction_only.group('direction').lower():
+            direction = direction_only.group('direction').strip()[1:-1]
+            return (match.group('lead') + direction_only.group('sports') +
+                    '; безопасность не подтверждена. По прогнозу: ' + direction + '.')
+        return _empty_neutralize_marine(line)
+    # Never route evidence-bearing unrecognized prose through a lossy summary.
+    # Dot-time ranges are also evidence, not decimals to silently discard.
+    if re.search(r'@\w|\b\d{1,2}[:.]\d{2}\b|гидрокостюм|'
+                 r'\b(?:боты|перчатки|капюшон)\b|'
+                 r'\(\s*(?:[NSEW]{1,3}|None)\s*/', line, re.I):
+        return _empty_neutralize_marine(line)
     probe = _MARINE_NEGATED.sub('', re.sub(r'<[^>]+>', '', line))
     if _OUTAGE_MARINE_GO.search(probe) or not _outage_positive(line):
-        # The legacy summary cannot preserve arbitrary time windows or spots.
-        # Use the exact K9 templates for these evidence-bearing lines; if they
-        # do not match, retain the input for the final veto, not a lossy guess.
-        if re.search(r'@\w|\b\d{1,2}:\d{2}\b', line):
-            return _empty_neutralize_marine(line)
         return _outage_replace_marine_advice(line)
     # K5's additional affirmative vocabulary must not cause a lossy rewrite.
     # Unsupported forms remain in diagnostic text and fail the final veto.
@@ -771,7 +786,7 @@ _EMPTY_DIRECTION = (
     r'юго-западный|западный|северо-западный) ветер, (?:к берегу|от берега|вдоль берега))\)')
 _EMPTY_FACT = (
     rf'(?:ветер {_EMPTY_NUMBER} м/с|порывы (?:до )?{_EMPTY_NUMBER} м/с|'
-    rf'волна {_EMPTY_NUMBER} м)(?: в {_EMPTY_TIME})?(?:{_EMPTY_DIRECTION})?|'
+    rf'волн[аы] {_EMPTY_NUMBER} м)(?: в {_EMPTY_TIME})?(?:{_EMPTY_DIRECTION})?|'
     rf'(?:в )?{_EMPTY_TIME}|{_EMPTY_SPOT}|'
     r'гидрокостюм (?:шорти )?\d+(?:/\d+)? мм(?: \+ капюшон)?'
     r'(?: \(боты(?:, перчатки)?\))?|гроза|шторм|шквалы|опасно|'
@@ -805,26 +820,44 @@ _GROUPED_DIRECTION_ONLY = re.compile(
 # including punctuation/HTML/spacing variants, not every weather negation.
 _ALL_CLEAR = re.compile(
     r'\bпредупреждений\s*(?::|[—–-])?\s*(?:на\s+(?:сегодня|завтра)\s+)?'
-    r'(?:нет|не\s+ожидается)\b|'
-    r'\b(?:нет|без|никаких)\s+(?:(?:официальных|активных|действующих|'
-    r'ж[её]лтых|оранжевых|красных|и)\s+)*предупреждений\b|'
-    r'\bпредупреждения\s*(?::|[—–-])?\s*(?:отсутствуют|проверены|не\s+действуют)\b|'
-    r'\bопасных\s+явлений\s+не\s+ожидается\b|'
-    r'\bno\s+(?:(?:active|official|weather)\s+)*warnings(?:\s+issued)?\b', re.I)
+    r'(?:нет|не\s+(?:ожидается|выпущено|объявлено))\b|'
+    r'\b(?:нет|без|никаких|ни\s+одного)\s+(?:(?:официальных|активных|действующих|'
+    r'штормовых|метеорологических|погодных|ж[её]лтых|оранжевых|красных|и)\s+)*предупреждени[йя]\b|'
+    r'\bпредупреждения\s*(?::|[—–-])?\s*(?:отсутствуют|проверены|не\s+'
+    r'(?:действуют|объявлены|выпущены|выпускались|объявлялись))\b|'
+    r'\bопасных\s+(?:погодных\s+|метеорологических\s+)?явлений\s+не\s+'
+    r'(?:ожидается|прогнозируется)\b|'
+    r'\bno\s+(?:(?:active|official|weather|storm)\s+)*(?:warnings|alerts)(?:\s+issued)?\b', re.I)
 _ALL_CLEAR_DENIAL = re.compile(
     r'(?:(?:⚠️?|🚨|❗)\s*)?(?:нельзя\s+(?:утверждать|считать|говорить)|'
     r'не\s+следует\s+(?:утверждать|считать|говорить)|'
     r'не\s+подтвержд[её]но|нет\s+подтверждения),\s+что\s+(?P<claim>[^.!?;]+)\.?', re.I)
+# Telegram may hide a spoiler or render a struck-through negation as retracted.
+# Never exempt a denial in a message containing these tags, even when the tag
+# opens on another line. This is intentionally conservative, not HTML rendering.
+_MASKED_DENIAL_TAG = re.compile(r'<\s*/?\s*(?:tg-spoiler|span|s|strike|del)\b', re.I)
+_MIXED_WORD = re.compile(r'[A-Za-zА-Яа-яЁё]+')
+_CYRILLIC_LOOKALIKES = str.maketrans('ABCEHKMOPTXYaceopxy', 'АВСЕНКМОРТХУасеорху')
 
 
 def _warning_claim_plain(text: str) -> str:
     from html import unescape
-    return re.sub(r'<[^>]+>', '', unescape(text))
+    import unicodedata
+    plain = re.sub(r'<[^>]+>', '', unescape(text))
+    plain = ''.join(c for c in unicodedata.normalize('NFKC', plain)
+                    if unicodedata.category(c) != 'Cf')
+    # Catch the observed mixed-script Прeдупреждений without transliterating
+    # ordinary English words. Scan-only; original publisher text is unchanged.
+    return _MIXED_WORD.sub(lambda m: m.group().translate(_CYRILLIC_LOOKALIKES)
+                           if re.search(r'[А-Яа-яЁё]', m.group()) else m.group(), plain)
 
 
 def _explicit_all_clear_denial(line: str) -> bool:
     # Exempt only a complete denial of one recognized claim, never a line
-    # containing an additional assertion. Keep this line verbatim in projection.
+    # containing an additional assertion or a concealed/retracted prefix.
+    from html import unescape
+    if _MASKED_DENIAL_TAG.search(unescape(line)):
+        return False
     normalized = ' '.join(_warning_claim_plain(line).split())
     match = _ALL_CLEAR_DENIAL.fullmatch(normalized)
     if not match:
@@ -836,12 +869,13 @@ def _explicit_all_clear_denial(line: str) -> bool:
 
 
 def _empty_all_clear(text: str) -> bool:
-    # Shared for all ON paths, including final candidates. Drop only the exact
-    # denial from the scan, not from the published text; scan across line breaks.
-    plain = _warning_claim_plain(text)
-    remaining = '\n'.join(line for line in plain.splitlines()
-                           if not _explicit_all_clear_denial(line))
-    return bool(_ALL_CLEAR.search(' '.join(remaining.split())))
+    # Test the raw lines before stripping markup; a cross-line masking tag
+    # must not turn its hidden denial into an exemption either.
+    from html import unescape
+    masked = bool(_MASKED_DENIAL_TAG.search(unescape(text)))
+    remaining = '\n'.join(line for line in text.splitlines()
+                           if masked or not _explicit_all_clear_denial(line))
+    return bool(_ALL_CLEAR.search(' '.join(_warning_claim_plain(remaining).split())))
 
 
 def _empty_marine_conflict(text: str) -> bool:
