@@ -32,6 +32,9 @@ QA_CHECK_KEYS = (
 DEFAULT_QA_MODEL = "gemini-3.7-flash"
 DEFAULT_QA_AVAILABILITY_FALLBACK_MODEL = "gemini-2.5-flash"
 _RETRYABLE_QA_AVAILABILITY_STATUS_CODES = frozenset({502, 503, 504})
+# A reasoning model can spend the old 500-token cap before emitting the checks.
+# Keep a bounded budget; timeout and model-availability retry policy are unchanged.
+_QA_MAX_OUTPUT_TOKENS = 4096
 
 
 @dataclass(frozen=True)
@@ -98,7 +101,44 @@ _QA_EXCEPTION_DIAGNOSTIC_KEYS = (
     "json_error_pos",
     "json_error_lineno",
     "json_error_colno",
+    "response_finish_reason",
+    "response_choice_count",
+    "response_requested_max_tokens",
+    "response_completion_tokens",
+    "response_reasoning_tokens",
+    "response_prompt_tokens",
+    "response_total_tokens",
 )
+
+
+def _response_diagnostics(response: object, content: object, finish_reason: object) -> dict[str, Any]:
+    """Record only bounded transport metadata, never response text or image bytes."""
+    reason = finish_reason if isinstance(finish_reason, str) and finish_reason in {
+        "stop", "length", "content_filter", "tool_calls", "function_call",
+    } else "missing" if finish_reason is None else "other"
+    diagnostics: dict[str, Any] = {
+        "response_finish_reason": reason,
+        "response_requested_max_tokens": _QA_MAX_OUTPUT_TOKENS,
+    }
+    choices = getattr(response, "choices", None)
+    if isinstance(choices, (list, tuple)):
+        diagnostics["response_choice_count"] = len(choices)
+    if isinstance(content, str):
+        diagnostics["response_content_length"] = len(content)
+        diagnostics["response_content_sha256"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    usage = getattr(response, "usage", None)
+    for key in ("completion_tokens", "prompt_tokens", "total_tokens"):
+        value = getattr(usage, key, None)
+        if type(value) is int and 0 <= value <= 2**31 - 1:
+            diagnostics[f"response_{key}"] = value
+    reasoning = getattr(getattr(usage, "completion_tokens_details", None), "reasoning_tokens", None)
+    if type(reasoning) is int and 0 <= reasoning <= 2**31 - 1:
+        diagnostics["response_reasoning_tokens"] = reasoning
+    return diagnostics
+
+
+class _QAResponseError(RuntimeError):
+    """An invalid/incomplete response, not a model availability error."""
 
 
 def _json_decode_diagnostics(content: str, exc: json.JSONDecodeError) -> dict[str, Any]:
@@ -245,6 +285,9 @@ def _is_openai_request_timeout(exc: Exception) -> bool:
 
 
 def _is_retryable_model_availability_failure(exc: Exception) -> bool:
+    # A JSONDecodeError may contain "503" as a character offset. It is not HTTP 503.
+    if isinstance(exc, (json.JSONDecodeError, _QAResponseError)):
+        return False
     # A timed-out primary call is a temporary availability failure: the SDK runs
     # with max_retries=0, so the single 2.5 fallback is the only retry.
     if _is_openai_request_timeout(exc):
@@ -252,6 +295,8 @@ def _is_retryable_model_availability_failure(exc: Exception) -> bool:
     status_code = _exception_status_code(exc)
     if status_code in _RETRYABLE_QA_AVAILABILITY_STATUS_CODES:
         return True
+    if status_code in {400, 401, 403, 429}:
+        return False
     message = str(exc).casefold()
     return any(
         token in message
@@ -281,9 +326,17 @@ def _parse_single_json_document(content: str) -> Mapping[str, Any]:
         if fence is None:
             raise json.JSONDecodeError("Invalid fenced JSON document", content, 0)
         document = fence.group("body")
-    parsed = json.loads(document)
+    def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise json.JSONDecodeError("Duplicate JSON object key", document, 0)
+            result[key] = value
+        return result
+
+    parsed = json.loads(document, object_pairs_hook=unique_keys)
     if not isinstance(parsed, Mapping):
-        raise RuntimeError("Gemini semantic QA returned non-object JSON")
+        raise _QAResponseError("Gemini semantic QA returned non-object JSON")
     return parsed
 
 
@@ -347,21 +400,55 @@ def _gemini_structured_evaluator(
                 ],
             }
         ],
-        "max_tokens": 500,
+        "max_tokens": _QA_MAX_OUTPUT_TOKENS,
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "cyprus_provider_image_qa",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "checks": {
+                            "type": "object",
+                            "properties": {key: {"type": "boolean"} for key in QA_CHECK_KEYS},
+                            "required": list(QA_CHECK_KEYS),
+                            "additionalProperties": False,
+                        },
+                    },
+                    "required": ["checks"],
+                    "additionalProperties": False,
+                },
+            },
+        },
     }
     if not model.startswith("gemini-3"):
         call["temperature"] = 0
     response = client.chat.completions.create(**call)
-    content = response.choices[0].message.content
-    if not isinstance(content, str) or not content.strip():
-        raise RuntimeError("Gemini semantic QA returned empty content")
+    choices = getattr(response, "choices", None)
+    choice = choices[0] if isinstance(choices, (list, tuple)) and len(choices) == 1 else None
+    message = getattr(choice, "message", None)
+    content = getattr(message, "content", None)
+    finish_reason = getattr(choice, "finish_reason", None)
+    diagnostics = _response_diagnostics(response, content, finish_reason)
     try:
+        if choice is None or not isinstance(content, str) or not content.strip():
+            raise _QAResponseError("Gemini semantic QA returned no single nonempty response")
+        if getattr(message, "refusal", None):
+            raise _QAResponseError("Gemini semantic QA refused the request")
+        # Preserve the existing strict JSON diagnostics for malformed/truncated documents.
         parsed = _parse_single_json_document(content)
+        # Even a complete-looking object is not authoritative when generation was cut off.
+        if finish_reason != "stop":
+            raise _QAResponseError("Gemini semantic QA response did not finish normally")
+        if set(parsed) != {"checks"}:
+            raise _QAResponseError("Gemini semantic QA returned unexpected top-level keys")
     except json.JSONDecodeError as exc:
-        exc.qa_diagnostics = _json_decode_diagnostics(content, exc)
+        exc.qa_diagnostics = {**diagnostics, **_json_decode_diagnostics(content, exc)}
         raise
-    if not isinstance(parsed, Mapping):
-        raise RuntimeError("Gemini semantic QA returned non-object JSON")
+    except _QAResponseError as exc:
+        exc.qa_diagnostics = diagnostics
+        raise
     return parsed
 
 

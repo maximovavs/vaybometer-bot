@@ -2175,22 +2175,23 @@ def _sdk_connection_error():
     return _openai_sdk_module().APIConnectionError(request=httpx.Request("POST", _QA_SDK_URL))
 
 
-def _sdk_message(content: str):
+def _sdk_message(content: str | None):
     return types.SimpleNamespace(
-        choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=content))]
+        choices=[types.SimpleNamespace(finish_reason="stop", message=types.SimpleNamespace(content=content))]
     )
 
 
 class _FakeOpenAISDK:
     """Stand-in for openai.OpenAI: records every client and call, never touches the network.
 
-    `behaviours` maps a model name to an exception to raise or a JSON string to return.
+    `behaviours` maps a model name to an exception, a JSON string, or an SDK response fixture.
     """
 
     def __init__(self, behaviours: dict[str, object]) -> None:
         self.behaviours = behaviours
         self.client_kwargs: list[dict[str, object]] = []
         self.models: list[str] = []
+        self.calls: list[dict[str, object]] = []
 
     def __call__(self, **kwargs):
         self.client_kwargs.append(dict(kwargs))
@@ -2200,9 +2201,12 @@ class _FakeOpenAISDK:
     def _create(self, **call):
         model = str(call["model"])
         self.models.append(model)
+        self.calls.append(dict(call))
         outcome = self.behaviours[model]
         if isinstance(outcome, BaseException):
             raise outcome
+        if isinstance(outcome, types.SimpleNamespace):
+            return outcome
         return _sdk_message(str(outcome))
 
 
@@ -2946,8 +2950,134 @@ def haze_provider_success_and_failure_without_unsafe_fallback() -> None:
         renderer.assert_not_called()
 
 
+def provider_semantic_qa_structured_request_contract() -> None:
+    valid = json.dumps(_semantic_qa_checks())
+    fake = _FakeOpenAISDK({
+        "gemini-3.7-flash": _sdk_timeout(),
+        "gemini-2.5-flash": valid,
+    })
+    with _patched_openai_sdk(fake):
+        verdict = _evaluate_default_semantic_qa_with(None)
+    assert verdict.accepted and verdict.model == "gemini-2.5-flash"
+    assert fake.models == ["gemini-3.7-flash", "gemini-2.5-flash"]
+    _assert_single_attempt_clients(fake)
+    expected_schema = {
+        "type": "object",
+        "properties": {"checks": {
+            "type": "object",
+            "properties": {key: {"type": "boolean"} for key in cyprus_provider_image_qa.QA_CHECK_KEYS},
+            "required": list(cyprus_provider_image_qa.QA_CHECK_KEYS),
+            "additionalProperties": False,
+        }},
+        "required": ["checks"],
+        "additionalProperties": False,
+    }
+    for call in fake.calls:
+        assert call["max_tokens"] == 4096
+        assert call["response_format"] == {
+            "type": "json_schema",
+            "json_schema": {"name": "cyprus_provider_image_qa", "strict": True, "schema": expected_schema},
+        }
+        assert "reasoning_effort" not in call
+        assert call["messages"][0]["content"][1]["type"] == "image_url"
+    assert "temperature" not in fake.calls[0]
+    assert fake.calls[1]["temperature"] == 0
+
+
+def provider_semantic_qa_incomplete_response_fails_closed() -> None:
+    valid = json.dumps(_semantic_qa_checks())
+    usage = types.SimpleNamespace(completion_tokens=4096, prompt_tokens=800, total_tokens=4896,
+                                  completion_tokens_details=types.SimpleNamespace(reasoning_tokens=4000))
+    for reason, expected in (("length", "length"), ("content_filter", "content_filter"),
+                             ("tool_calls", "tool_calls"), ("function_call", "function_call"),
+                             (None, "missing"), ("UNTRUSTED_SENTINEL", "other")):
+        response = _sdk_message(valid)
+        response.choices[0].finish_reason = reason
+        response.usage = usage
+        fake = _FakeOpenAISDK({"gemini-3.7-flash": response, "gemini-2.5-flash": valid})
+        with _patched_openai_sdk(fake):
+            verdict = _evaluate_default_semantic_qa_with(None)
+        assert not verdict.accepted and verdict.status == "unavailable"
+        assert fake.models == ["gemini-3.7-flash"]
+        assert verdict.diagnostics["response_finish_reason"] == expected
+        assert verdict.diagnostics["response_completion_tokens"] == 4096
+        assert verdict.diagnostics["response_reasoning_tokens"] == 4000
+        assert verdict.diagnostics["response_content_sha256"] == hashlib.sha256(valid.encode()).hexdigest()
+        assert verdict.diagnostics["response_requested_max_tokens"] == 4096
+        assert "UNTRUSTED_SENTINEL" not in json.dumps(verdict.to_dict())
+        assert valid not in json.dumps(verdict.to_dict())
+    refusal = _sdk_message(valid)
+    refusal.choices[0].message.refusal = "REFUSAL_SENTINEL"
+    multiple = _sdk_message(valid)
+    multiple.choices.append(multiple.choices[0])
+    for response in (refusal, multiple, types.SimpleNamespace(choices=[]), _sdk_message(""),
+                     _sdk_message(None), types.SimpleNamespace()):
+        fake = _FakeOpenAISDK({"gemini-3.7-flash": response})
+        with _patched_openai_sdk(fake):
+            verdict = _evaluate_default_semantic_qa_with(None)
+        assert verdict.status == "unavailable" and not verdict.accepted
+        assert fake.models == ["gemini-3.7-flash"]
+        assert "REFUSAL_SENTINEL" not in json.dumps(verdict.to_dict())
+    # Normal completion still accepts the same nine checks.
+    fake = _FakeOpenAISDK({"gemini-3.7-flash": valid})
+    with _patched_openai_sdk(fake):
+        verdict = _evaluate_default_semantic_qa_with(None)
+    assert verdict.accepted and verdict.checks == _semantic_qa_checks()["checks"]
+
+
+def provider_semantic_qa_malformed_transport_never_retries() -> None:
+    valid = json.dumps(_semantic_qa_checks())
+    # These are synthetic malformed responses, not reconstructed production bodies.
+    malformed = (
+        '```json\n{"checks":{"scene_family_present_and_dominant":true',
+        valid + "\nprose",
+        '{"x":' + " " * 498 + "!}",  # JSON error at char 503, not HTTP 503.
+        valid.replace('"weather_compatible": true', '"weather_compatible": false, "weather_compatible": true'),
+        '{"checks":{},' + valid[1:],  # Duplicate root key.
+    )
+    for content in malformed:
+        response = _sdk_message(content)
+        response.choices[0].finish_reason = "length" if content.startswith("```") else "stop"
+        response.usage = types.SimpleNamespace(completion_tokens=4096, completion_tokens_details=None)
+        fake = _FakeOpenAISDK({"gemini-3.7-flash": response, "gemini-2.5-flash": valid})
+        with _patched_openai_sdk(fake):
+            verdict = _evaluate_default_semantic_qa_with(None)
+        assert not verdict.accepted and verdict.status == "unavailable", content[:32]
+        assert verdict.error_type == "JSONDecodeError"
+        assert fake.models == ["gemini-3.7-flash"]
+        assert verdict.diagnostics["response_content_length"] == len(content)
+        assert verdict.diagnostics["response_finish_reason"] == response.choices[0].finish_reason
+    for payload in ({"checks": {}}, _semantic_qa_checks(weather_compatible=1),
+                    {"checks": dict(_semantic_qa_checks()["checks"], unexpected=True)},
+                    dict(_semantic_qa_checks(), unexpected=True), []):
+        fake = _FakeOpenAISDK({"gemini-3.7-flash": json.dumps(payload)})
+        with _patched_openai_sdk(fake):
+            verdict = _evaluate_default_semantic_qa_with(None)
+        assert not verdict.accepted and verdict.status == "unavailable"
+        assert fake.models == ["gemini-3.7-flash"]
+    # A rejected schema request or auth/quota response is not an availability retry.
+    for status in (400, 401, 403, 429):
+        error = RuntimeError("Invalid request: diagnostic mentions 503")
+        error.status_code = status
+        fake = _FakeOpenAISDK({"gemini-3.7-flash": error, "gemini-2.5-flash": valid})
+        with _patched_openai_sdk(fake):
+            verdict = _evaluate_default_semantic_qa_with(None)
+        assert verdict.status == "unavailable" and not verdict.accepted
+        assert fake.models == ["gemini-3.7-flash"]
+    # Every existing semantic check remains a mandatory local veto, even with JSON Schema.
+    for key, value in _semantic_qa_checks()["checks"].items():
+        fake = _FakeOpenAISDK({"gemini-3.7-flash": json.dumps(_semantic_qa_checks(**{key: not value}))})
+        with _patched_openai_sdk(fake):
+            verdict = _evaluate_default_semantic_qa_with(None)
+        assert verdict.status == "rejected" and not verdict.accepted, key
+        assert fake.models == ["gemini-3.7-flash"]
+
+
 def main() -> None:
     checks = (
+        provider_semantic_qa_structured_request_contract,
+        provider_semantic_qa_incomplete_response_fails_closed,
+        provider_semantic_qa_malformed_transport_never_retries,
         forecast_scene_haze_provider_only_contract,
         haze_provider_success_and_failure_without_unsafe_fallback,
         unknown_weather_truth_and_curated_routes,
