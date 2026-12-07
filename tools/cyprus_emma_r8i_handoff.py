@@ -161,6 +161,42 @@ class CaptureRejected(ValueError):
     pass
 
 
+class EmptyFeedUnverified(CaptureRejected):
+    """Fresh, metadata-only registered feed; not proof of no warnings."""
+
+
+def _empty_atom_metadata_only(root: ET.Element) -> bool:
+    # The observed empty envelope contains only Atom metadata. Reject hidden
+    # entries, foreign/unknown nodes and CAP links rather than interpreting
+    # malformed or extended payloads as the special empty-feed case.
+    a = f'{{{ATOM}}}'
+    leaves = {a + name for name in ('id', 'title', 'updated', 'rights', 'generator', 'logo')}
+    author_leaves = {a + name for name in ('name', 'uri', 'email')}
+    allowed_links = {
+        ('self', 'application/atom+xml', FEED_URL),
+        ('alternate', 'text/html', 'https://meteoalarm.org'),
+        ('hub', None, 'https://pubsubhubbub.appspot.com/'),
+    }
+    if root.attrib or (root.text or '').strip() or len(root.findall(a+'author')) != 1:
+        return False
+    for node in root:
+        if (node.tail or '').strip():
+            return False
+        if (node.tag in leaves and not len(node) and not node.attrib
+                and len(root.findall(node.tag)) == 1):
+            continue
+        if (node.tag == a+'link' and not len(node) and not (node.text or '').strip()
+                and set(node.attrib) <= {'rel', 'type', 'href'}):
+            if (node.get('rel'), node.get('type'), node.get('href')) in allowed_links:
+                continue
+        if node.tag == a+'author' and not node.attrib and not (node.text or '').strip():
+            if all(c.tag in author_leaves and not len(c) and not c.attrib and not (c.tail or '').strip()
+                   and len(node.findall(c.tag)) == 1 for c in node):
+                continue
+        return False
+    return True
+
+
 class _RejectRedirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -241,6 +277,15 @@ def acquire_registered_cyprus_pair(*, at_utc: datetime,
     if root is None:
         raise CaptureRejected('INVALID_ATOM_XML')
     entries = root.findall(f'{{{ATOM}}}entry')
+    if not entries and b'\x00' not in atom and _empty_atom_metadata_only(root):
+        source = dict(feed_meta, url=FEED_URL, cap_evidence={})
+        gate = inspect_captured_pair(atom=atom, cap_by_url={}, source=source, at_utc=at_utc)
+        if (gate.reason == 'EMPTY_UNVERIFIED' and gate.state == 'UNKNOWN'
+                and gate.publication_action == 'NO_POST'
+                and not any((gate.official_warnings_checked, gate.clean_verified,
+                             gate.city_cleared, gate.positive_water_guidance_allowed,
+                             gate.national_inventory_complete))):
+            raise EmptyFeedUnverified('EMPTY_UNVERIFIED')
     if not 1 <= len(entries) <= 8:
         raise CaptureRejected('EMPTY_OR_UNBOUNDED_FEED')
     cap_urls = []
@@ -254,7 +299,12 @@ def acquire_registered_cyprus_pair(*, at_utc: datetime,
         raise CaptureRejected('DUPLICATE_CAP_LINK')
     caps, evidence = {}, {}
     for url in cap_urls:
-        caps[url], evidence[url] = _capture_one(url, 'application/cap+xml', at_utc, transport)
+        try:
+            caps[url], evidence[url] = _capture_one(url, 'application/cap+xml', at_utc, transport)
+        except (OSError, HTTPException) as exc:
+            # A received nonempty feed with a missing CAP is incomplete
+            # evidence, not the initial-feed outage/neutralization path.
+            raise CaptureRejected('INCOMPLETE_CAP_SET') from exc
     source = dict(feed_meta, url=FEED_URL, cap_evidence=evidence)
     return atom, caps, source
 
@@ -305,7 +355,10 @@ class PublisherWarningDecision:
     expires_utc: datetime | None = None
 
 
-_MARINE_ACTIVITY = re.compile(r'\bSUP\b|\bkite\b|\bsurf\b|кайт|с[её]рф|сап|виндс[её]рф', re.I)
+# post_common._WATER_SPORT_LABELS emits the standalone labels Винд / Винг.
+_MARINE_SHORT_LABEL = r'\b(?:винд|винг)\b'
+_MARINE_ACTIVITY = re.compile(
+    r'\bSUP\b|\bkite\b|\bsurf\b|кайт|с[её]рф|сап|виндс[её]рф|' + _MARINE_SHORT_LABEL, re.I)
 _MARINE_NO_GO = re.compile(r'не\s+(?:рекоменд|подход|подтвержден)|опасн|запрещ|\bSTOP\b|\bNO_GO\b|н/д|🚫|⛔|❌', re.I)
 _MARINE_GO = re.compile(r'✅|🟢|\bGO\b|\bможно\b|\bподходит\b|\bотличн|\bхорош|\bидеальн', re.I)
 
@@ -365,6 +418,10 @@ def _marine_contradiction(text: str, *, outage: bool = False) -> bool:
                 return True
             # Retain K4's inline lookahead as well as section descendants.
             for following in lines[i + 1:i + 3]:
+                # Morning spacing may insert one blank before a marine plan.
+                # Preserve the short-label lookahead across that separator.
+                if not following.strip() and re.search(_MARINE_SHORT_LABEL, line, re.I):
+                    continue
                 if _outage_boundary(following) or _MARINE_ACTIVITY.search(following):
                     break
                 if (positive(following)
@@ -401,7 +458,7 @@ _OUTAGE_MARINE_GO = re.compile(
     r'\bидеальн|\bразрешен', re.I)
 _OUTAGE_MARINE_FOLLOWUP = re.compile(
     r'кататься|на\s+воду|выходить\s+на|\bSUP\b|кайт|с[её]рф|\bсап\b|'
-    r'доск(?:е|ах|у)|парус', re.I)
+    r'доск(?:е|ах|у)|парус|' + _MARINE_SHORT_LABEL, re.I)
 _OUTAGE_SECTION = ('🏙', '🏖', '🏞', '📍', '🌆', '🏘', '🗺', '🌡', '💬',
                    '✨', '☀️', '🌇', '🌊', '#', '⚠️', '🚨', '❗', '🛑')
 _OUTAGE_CITY = re.compile(
@@ -486,6 +543,11 @@ def _outage_rewrite_marine(line: str) -> str:
         return rewritten
     probe = _MARINE_NEGATED.sub('', re.sub(r'<[^>]+>', '', line))
     if _OUTAGE_MARINE_GO.search(probe) or not _outage_positive(line):
+        # The legacy summary cannot preserve arbitrary time windows or spots.
+        # Use the exact K9 templates for these evidence-bearing lines; if they
+        # do not match, retain the input for the final veto, not a lossy guess.
+        if re.search(r'@\w|\b\d{1,2}:\d{2}\b', line):
+            return _empty_neutralize_marine(line)
         return _outage_replace_marine_advice(line)
     # K5's additional affirmative vocabulary must not cause a lossy rewrite.
     # Unsupported forms remain in diagnostic text and fail the final veto.
@@ -504,6 +566,14 @@ def _outage_neutralizes_marine_go(text: str) -> str:
         cautious = bool(_OUTAGE_MARINE_CAUTION.search(line))
         if _MARINE_HEADING.fullmatch(_MARINE_TAGS.sub('', line).strip()):
             # Keep even a positive heading for the final veto and its descendants.
+            continue
+        if (re.search(_MARINE_SHORT_LABEL, line, re.I)
+                or _GROUPED_EXCELLENT_START.match(line)):
+            # Short labels and grouped excellent lines must not enter the lossy legacy summary.
+            # Only exact fact-preserving templates may be edited; keep any
+            # ambiguous line/follow-up intact for the existing final veto.
+            if _outage_positive(line) or not cautious:
+                lines[i] = _empty_neutralize_marine(line)
             continue
         if _outage_positive(line) or not cautious:
             lines[i] = _outage_rewrite_marine(line)
@@ -620,7 +690,8 @@ def _warning_context_projection(text: str) -> str | None:
     changed = False
     for line in text.splitlines():
         value = line.strip()
-        if not value or value.startswith('#') or _MARINE_ACTIVITY.search(value):
+        if (not value or value.startswith('#') or _MARINE_ACTIVITY.search(value)
+                or _explicit_all_clear_denial(value)):
             out.append(line)
         elif _EMMA_SCORE_RE.match(value):
             if _EMMA_NEUTRAL_SCORE not in out:
@@ -686,6 +757,148 @@ def _unverified_context(text: str, sanitizer: Callable[[str], object]) -> str | 
     return _sanitize_projection('\n'.join(lines), sanitizer)
 
 
+# Empty is not an outage. Only edit discrete, recognized recommendation
+# clauses with fact-only suffixes; do not use the lossy generic outage summary.
+_EMPTY_SPORT = r'(?:SUP|кайт|с[её]рф|винд|винг)'
+_EMPTY_HEAD = (r'\s*(?:•\s*[^:\n•—]+?\s+—\s*)?'
+               r'(?:🧜‍♂️|🏄‍♂️|🏄|🪁)?\s*')
+_EMPTY_NUMBER = r'\d+(?:[.,]\d+)?'
+_EMPTY_TIME = r'\d{1,2}:\d{2}'
+_EMPTY_SPOT = r'@[\w:.-]+'
+_EMPTY_DIRECTION = (
+    r'\s+\((?:[NSEW]{1,2}/(?:onshore|offshore|cross)|'
+    r'(?:северный|северо-восточный|восточный|юго-восточный|южный|'
+    r'юго-западный|западный|северо-западный) ветер, (?:к берегу|от берега|вдоль берега))\)')
+_EMPTY_FACT = (
+    rf'(?:ветер {_EMPTY_NUMBER} м/с|порывы (?:до )?{_EMPTY_NUMBER} м/с|'
+    rf'волна {_EMPTY_NUMBER} м)(?: в {_EMPTY_TIME})?(?:{_EMPTY_DIRECTION})?|'
+    rf'(?:в )?{_EMPTY_TIME}|{_EMPTY_SPOT}|'
+    r'гидрокостюм (?:шорти )?\d+(?:/\d+)? мм(?: \+ капюшон)?'
+    r'(?: \(боты(?:, перчатки)?\))?|гроза|шторм|шквалы|опасно|'
+    r'не рекомендуется|проверить конкретный спот')
+_EMPTY_FACT_TAIL = rf'(?:\s*[;•]\s*(?:{_EMPTY_FACT}))*\.?'
+_EMPTY_GO_LINE = re.compile(
+    rf'^(?P<lead>{_EMPTY_HEAD}{_EMPTY_SPORT}(?:\s*/\s*{_EMPTY_SPORT})*:\s*)'
+    r'(?:✅\s*|🟢\s*)?(?:можно, хорошие условия|можно кататься|можно|'
+    r'только\s+(?:для\s+)?опытным(?:\s+и\s+короткая\s+сессия)?)'
+    rf'(?P<tail>{_EMPTY_FACT_TAIL})$', re.I)
+# The accepted FORMAT_V2 grouped fixture uses slash and semicolon separators.
+# Full-match the complete suffix before removing the positive prefix; a group
+# that cannot be parsed must never fall back to a lossy outage summary.
+_EMPTY_SPORT_GROUP = rf'{_EMPTY_SPORT}(?:\s*[/;]\s*{_EMPTY_SPORT})*'
+_GROUPED_EXCELLENT_START = re.compile(
+    rf'^{_EMPTY_HEAD}(?:✅\s*|🟢\s*)?Отлично:\s*{_EMPTY_SPORT}'
+    r'\s*[/;]', re.I)
+_EMPTY_EXCELLENT_PREFIX = re.compile(
+    rf'^(?P<lead>{_EMPTY_HEAD})(?:✅\s*|🟢\s*)?Отлично:\s*'
+    rf'(?P<facts>{_EMPTY_SPORT_GROUP}(?:\s+{_EMPTY_SPOT})?(?: \(ENV\))?'
+    rf'(?:{_EMPTY_DIRECTION})?{_EMPTY_FACT_TAIL})$', re.I)
+# Keep the accepted outage contract's direction wording when the grouped
+# line contains only labels and a direction. The complete labels/direction
+# remain intact; other supported suffixes are kept verbatim.
+_GROUPED_DIRECTION_ONLY = re.compile(
+    rf'(?P<sports>{_EMPTY_SPORT}(?:\s*[/;]\s*{_EMPTY_SPORT})+)'
+    rf'(?P<direction>{_EMPTY_DIRECTION})', re.I)
+
+# No ON path may infer an all-clear or claim official verification from an
+# incomplete warning inventory. Match the independently observed phrases,
+# including punctuation/HTML/spacing variants, not every weather negation.
+_ALL_CLEAR = re.compile(
+    r'\bпредупреждений\s*(?::|[—–-])?\s*(?:на\s+(?:сегодня|завтра)\s+)?'
+    r'(?:нет|не\s+ожидается)\b|'
+    r'\b(?:нет|без|никаких)\s+(?:(?:официальных|активных|действующих|'
+    r'ж[её]лтых|оранжевых|красных|и)\s+)*предупреждений\b|'
+    r'\bпредупреждения\s*(?::|[—–-])?\s*(?:отсутствуют|проверены|не\s+действуют)\b|'
+    r'\bопасных\s+явлений\s+не\s+ожидается\b|'
+    r'\bno\s+(?:(?:active|official|weather)\s+)*warnings(?:\s+issued)?\b', re.I)
+_ALL_CLEAR_DENIAL = re.compile(
+    r'(?:(?:⚠️?|🚨|❗)\s*)?(?:нельзя\s+(?:утверждать|считать|говорить)|'
+    r'не\s+следует\s+(?:утверждать|считать|говорить)|'
+    r'не\s+подтвержд[её]но|нет\s+подтверждения),\s+что\s+(?P<claim>[^.!?;]+)\.?', re.I)
+
+
+def _warning_claim_plain(text: str) -> str:
+    from html import unescape
+    return re.sub(r'<[^>]+>', '', unescape(text))
+
+
+def _explicit_all_clear_denial(line: str) -> bool:
+    # Exempt only a complete denial of one recognized claim, never a line
+    # containing an additional assertion. Keep this line verbatim in projection.
+    normalized = ' '.join(_warning_claim_plain(line).split())
+    match = _ALL_CLEAR_DENIAL.fullmatch(normalized)
+    if not match:
+        return False
+    claim = match.group('claim').strip()
+    if (claim[:1], claim[-1:]) in (('«', '»'), ('“', '”'), ('"', '"')):
+        claim = claim[1:-1].strip()
+    return bool(_ALL_CLEAR.fullmatch(claim))
+
+
+def _empty_all_clear(text: str) -> bool:
+    # Shared for all ON paths, including final candidates. Drop only the exact
+    # denial from the scan, not from the published text; scan across line breaks.
+    plain = _warning_claim_plain(text)
+    remaining = '\n'.join(line for line in plain.splitlines()
+                           if not _explicit_all_clear_denial(line))
+    return bool(_ALL_CLEAR.search(' '.join(remaining.split())))
+
+
+def _empty_marine_conflict(text: str) -> bool:
+    # All source states now share the same activity vocabulary.
+    return _marine_contradiction(text)
+
+
+def _empty_neutralize_marine(text: str) -> str:
+    lines = []
+    for line in text.splitlines():
+        surf = _OUTAGE_SURF_WINDOWS_CLAUSE.sub(
+            r'\g<lead>безопасность не подтверждена', line, count=1)
+        if surf != line:
+            line = surf
+        elif match := _EMPTY_GO_LINE.fullmatch(line):
+            # Keep the whole proven fact/caution suffix. Any unrecognized
+            # mixed prose stays untouched and must face the final marine veto.
+            line = match.group('lead') + 'безопасность не подтверждена' + match.group('tail')
+        elif match := _EMPTY_EXCELLENT_PREFIX.fullmatch(line):
+            facts = match.group('facts')
+            group = _GROUPED_DIRECTION_ONLY.fullmatch(facts)
+            if group:
+                direction = group.group('direction').strip()[1:-1]
+                line = (match.group('lead') + group.group('sports') +
+                        '; безопасность не подтверждена. По прогнозу: ' + direction + '.')
+            else:
+                line = match.group('lead') + facts + '; безопасность не подтверждена'
+        lines.append(line)
+    return '\n'.join(lines)
+
+
+def _empty_feed_fallback(original: PublisherWarningDecision,
+                         sanitizer: Callable[[str], object]) -> PublisherWarningDecision:
+    blocked = replace(original, block_publication=True, reason='EMPTY_UNVERIFIED_TEXT_VETO')
+    try:
+        if _empty_all_clear(original.publisher_text):
+            return blocked
+        neutral = _empty_neutralize_marine(original.publisher_text)
+        if _empty_marine_conflict(neutral):
+            return blocked
+        projected = _checked_warning_context(neutral, sanitizer)
+        if projected is None:
+            return blocked
+        # A score disclaimer alone is not the explicit source uncertainty line.
+        lines = projected.splitlines()
+        if _EMMA_UNVERIFIED not in lines:
+            marker = next((i for i, line in enumerate(lines) if line.lstrip().startswith('#')), len(lines))
+            lines.insert(marker, _EMMA_UNVERIFIED)
+        safe = _sanitize_projection('\n'.join(lines), sanitizer)
+        if (safe is None or _EMMA_UNVERIFIED not in safe.splitlines()
+                or _empty_all_clear(safe) or _empty_marine_conflict(safe)):
+            return blocked
+        return replace(original, publisher_text=safe, reason='EMPTY_UNVERIFIED')
+    except (TypeError, ValueError, AttributeError, KeyError, OverflowError):
+        return blocked
+
+
 def prepare_registered_emma_warning_for_publisher(*,
         final_sanitized_text: str, enabled: bool, at_utc: datetime,
         forecast_date: date, sanitizer: Callable[[str], object]) -> PublisherWarningDecision:
@@ -701,6 +914,8 @@ def prepare_registered_emma_warning_for_publisher(*,
     original = PublisherWarningDecision(final_sanitized_text)
     if not enabled:
         return original
+    if _empty_all_clear(final_sanitized_text):
+        return replace(original, block_publication=True, reason='UNSUPPORTED_ALL_CLEAR')
     # Feed uncertainty must never coexist with new positive SUP/kite/surf advice.
     # This guard is only in the future opt-in path, not existing production.
     marine_conflict = _marine_contradiction(final_sanitized_text)
@@ -711,7 +926,8 @@ def prepare_registered_emma_warning_for_publisher(*,
         # An unresolved nonempty CAP must not publish reassuring editorial claims.
         # Retain original text only as diagnostics when publication is blocked.
         uncertain = _unverified_context(projected, sanitizer) if projected is not None else None
-        if uncertain is not None and not marine_conflict:
+        if (uncertain is not None and not marine_conflict
+                and not _empty_all_clear(uncertain)):
             fallback = replace(original, publisher_text=uncertain)
         if not isinstance(at_utc, datetime) or at_utc.utcoffset() is None:
             return replace(fallback, reason='UNKNOWN_CLOCK')
@@ -763,9 +979,15 @@ def prepare_registered_emma_warning_for_publisher(*,
         if end <= at_utc.astimezone(timezone.utc) + timedelta(minutes=15):
             return replace(original, block_publication=True,
                            reason='CAP_NEAR_EXPIRY')
+        if _empty_all_clear(inspected.offline_candidate):
+            return replace(original, block_publication=True, reason='UNSUPPORTED_ALL_CLEAR')
         return PublisherWarningDecision(inspected.offline_candidate,
             warning_attached=True, reason='METEOALARM_DISTRIBUTION_VERIFIED_WARNING',
             expires_utc=end)
+    except EmptyFeedUnverified:
+        if not isinstance(forecast_date, date) or isinstance(forecast_date, datetime):
+            return replace(fallback, block_publication=True, reason='UNKNOWN_FORECAST_DATE')
+        return _empty_feed_fallback(original, sanitizer)
     except (OSError, TimeoutError, HTTPException):
         # Keep the ordinary forecast; CAP outage proves neither safety nor
         # hazard. Suppress only unsupported marine GO/ambiguous guidance.
@@ -776,7 +998,8 @@ def prepare_registered_emma_warning_for_publisher(*,
         # retaining the affirmative/section veto without treating a benign
         # visibility observation as marine GO.
         unsafe_outage = _marine_contradiction(safe_text, outage=True)
-        all_clear = re.search(r'предупреждений нет|нет предупреждений|официальные предупреждения проверены', safe_text, re.I)
+        all_clear = (_empty_all_clear(safe_text) or
+                     (projected_outage is not None and _empty_all_clear(projected_outage)))
         return replace(original, publisher_text=(projected_outage if projected_outage is not None else safe_text),
                        block_publication=(unsafe_outage or projected_outage is None or bool(all_clear)
                                           or _outage_unresolved_marine_go(safe_text)),
