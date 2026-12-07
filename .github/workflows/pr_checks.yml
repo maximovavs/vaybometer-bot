@@ -160,6 +160,9 @@ jobs:
             python tools/test_cyprus_emma_r8i_handoff.py
             python tools/test_cyprus_emma_r8k3.py
             python tools/test_cyprus_emma_r8k8_argos.py
+            python tools/test_cyprus_emma_r8k9_empty.py
+            python tools/test_cyprus_emma_r8k9_r2_labels.py
+            python tools/test_cyprus_emma_r8k9_r3_reliability.py
           )
           python tools/test_air_cy.py
           python tools/test_weekly_forecast.py
