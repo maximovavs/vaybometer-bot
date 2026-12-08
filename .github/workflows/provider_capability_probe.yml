@@ -6,7 +6,7 @@ name: Cyprus provider capability probe (diagnostic)
       mode:
         description: Offline plan or separately authorized metadata-only GETs
         type: choice
-        options: [offline, metadata]
+        options: [offline, metadata, gemini-metadata]
         default: offline
         required: true
       expected_sha:
@@ -50,7 +50,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           case "$MODE" in
             offline) ;;
-            metadata)
+            metadata|gemini-metadata)
               test "$ACK" = true
               [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
               test "$EXPECTED_SHA" = "$GITHUB_SHA"
@@ -59,10 +59,10 @@ jobs:
           esac
           status="$(git status --porcelain --untracked-files=all)"
           test -z "$status"
-          test "$(git hash-object -- tools/provider_capability_probe/probe.py)" = 1ab80e88c25ab4de9d52afbb26cd62d9d50bffa1
+          test "$(git hash-object -- tools/provider_capability_probe/probe.py)" = d006ae7642b908ffbe519545d4ade114875cbf98
           test "$(git hash-object -- tools/provider_capability_probe/run_offline_tests.py)" = 0a59343fdd7cef9832a46361a6ad667ebbf01b92
-          test "$(git hash-object -- tests/test_provider_capability_probe.py)" = 2586f5272c9f64581efd7aa6d8c76b72b7dbe817
-          test "$(git hash-object -- tools/provider_capability_probe/README.md)" = 4cdc486eabb438ed2ba240cf627ea64b73eea240
+          test "$(git hash-object -- tests/test_provider_capability_probe.py)" = 9976514603d303e4d933eaf339f045d1878ef1cd
+          test "$(git hash-object -- tools/provider_capability_probe/README.md)" = 536015d97348f0d7b6cc8b5330de69417822842b
           test "$(git hash-object -- cyprus_provider_image_qa.py)" = 5a1a20389ebca75ee7777dcc7ce9233fafe75b5c
           test "$(git hash-object -- world_en/imagegen.py)" = 5c39dbed88689da97130d51aa98b5524f1b68a71
           python3 -I -B -c 'import sys; assert sys.platform.startswith("linux") and sys.version_info >= (3, 11)'
@@ -73,7 +73,7 @@ jobs:
           set -euo pipefail
           log="$RUNNER_TEMP/cyprus-provider-capability/offline.log"
           timeout --signal=TERM --kill-after=5s 60s python3 -I -B tools/provider_capability_probe/run_offline_tests.py 2>&1 | tee "$log"
-          grep -Eq '^Ran 42 tests in ' "$log"
+          grep -Eq '^Ran 49 tests in ' "$log"
           grep -Fxq 'OK' "$log"
           grep -Fxq 'Network attempts: 0' "$log"
       - name: Offline plan (no secrets)
@@ -91,8 +91,19 @@ jobs:
           ulimit -f 128
           # Do not log stdout, stderr, environment, request/response data or secrets.
           timeout --signal=TERM --kill-after=5s 60s python3 -I -B tools/provider_capability_probe/probe.py --live-metadata --acknowledge-read-only > "$RUNNER_TEMP/cyprus-provider-capability/raw.json" 2>/dev/null
+      - name: Gemini catalog GET only (separate authorization required)
+        if: success() && inputs.mode == 'gemini-metadata' && inputs.acknowledge_read_only
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ulimit -f 128
+          timeout --signal=TERM --kill-after=5s 60s python3 -I -B tools/provider_capability_probe/probe.py --live-metadata --acknowledge-read-only --provider gemini > "$RUNNER_TEMP/cyprus-provider-capability/raw.json" 2>/dev/null
       - name: Validate report allowlist (no secrets)
-        if: success() && inputs.mode == 'metadata' && inputs.acknowledge_read_only
+        if: success() && (inputs.mode == 'metadata' || inputs.mode == 'gemini-metadata') && inputs.acknowledge_read_only
+        env:
+          MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
           umask 077
@@ -139,37 +150,42 @@ jobs:
               info = raw.lstat()
               require(S_ISREG(info.st_mode) and 0 < info.st_size <= 65536)
               data = json.loads(raw.read_text(encoding='utf-8'), object_pairs_hook=unique)
+              mode = os.environ['MODE']
+              require(mode in ('metadata', 'gemini-metadata'))
+              selected = {'gemini'} if mode == 'gemini-metadata' else set(probe.PROVIDERS)
+              routes = {'gemini_catalog'} if mode == 'gemini-metadata' else set(probe.ROUTES)
               amount = enum('UNKNOWN', 'POSITIVE', 'NONPOSITIVE')
               fields(data, {
                   'schema_version': lambda v: type(v) is int and v == 1,
                   'mode': enum('METADATA_ONLY'),
-                  'providers': lambda v: type(v) is dict and set(v) == set(probe.PROVIDERS),
-                  'requests': lambda v: type(v) is dict and set(v) <= set(probe.ROUTES),
-                  'request_attempts': integer(5),
+                  'providers': lambda v: type(v) is dict and set(v) == selected,
+                  'requests': lambda v: type(v) is dict and set(v) <= routes,
+                  'request_attempts': integer(1 if mode == 'gemini-metadata' else 5),
                   'request_limit': lambda v: type(v) is int and v == 5,
                   'generation_requests': integer(0), 'qa_requests': integer(0),
                   'production_changes': lambda v: v is False,
               })
               providers = data['providers']
-              fields(providers['pollinations'], {
-                  'credential': enum('MISSING', 'PRESENT_UNVERIFIED', 'APP_KEY_NOT_GENERATION_CREDENTIAL', 'REPORTED_INVALID', 'NOT_SECRET_KEY', 'SECRET_KEY_VALID_REPORTED'),
-                  'generation': enum('NOT_TESTED'),
-              }, {
-                  'candidate_model_permission': enum('UNKNOWN', 'ALLOWED_REPORTED', 'NOT_LISTED_IN_PERMISSION'),
-                  'account_usage_permission': enum('UNKNOWN', 'PRESENT', 'ABSENT'),
-                  'quest_balance_only': optional_bool,
-                  'remaining_key_budget': lambda v: amount(v) or v == 'UNBUDGETED_USES_ACCOUNT',
-                  'visible_balance': amount,
-                  'candidate_model': enum(probe.POLLINATIONS_MODEL),
-                  'candidate_catalog_presence': enum('UNKNOWN', 'LISTED', 'NOT_IN_RETURNED_PAGE'),
-                  'candidate_image_route_advertised': enum('UNKNOWN', 'YES', 'NOT_ADVERTISED'),
-                  'catalog_returned_count': integer(100),
-              })
-              fields(providers['horde'], {
-                  'credential': enum('MISSING', 'ANONYMOUS_CONFIGURED_NO_PROBE', 'PRESENT_UNVERIFIED', 'KEY_ACCEPTED_FOR_LOOKUP'),
-                  'account_lookup': enum('NOT_TESTED', 'ACCOUNT_RETURNED', 'NOT_FOUND_REPORTED'),
-                  'generation': enum('NOT_TESTED'),
-              }, {'kudos_state': amount})
+              if mode == 'metadata':
+                  fields(providers['pollinations'], {
+                      'credential': enum('MISSING', 'PRESENT_UNVERIFIED', 'APP_KEY_NOT_GENERATION_CREDENTIAL', 'REPORTED_INVALID', 'NOT_SECRET_KEY', 'SECRET_KEY_VALID_REPORTED'),
+                      'generation': enum('NOT_TESTED'),
+                  }, {
+                      'candidate_model_permission': enum('UNKNOWN', 'ALLOWED_REPORTED', 'NOT_LISTED_IN_PERMISSION'),
+                      'account_usage_permission': enum('UNKNOWN', 'PRESENT', 'ABSENT'),
+                      'quest_balance_only': optional_bool,
+                      'remaining_key_budget': lambda v: amount(v) or v == 'UNBUDGETED_USES_ACCOUNT',
+                      'visible_balance': amount,
+                      'candidate_model': enum(probe.POLLINATIONS_MODEL),
+                      'candidate_catalog_presence': enum('UNKNOWN', 'LISTED', 'NOT_IN_RETURNED_PAGE'),
+                      'candidate_image_route_advertised': enum('UNKNOWN', 'YES', 'NOT_ADVERTISED'),
+                      'catalog_returned_count': integer(100),
+                  })
+                  fields(providers['horde'], {
+                      'credential': enum('MISSING', 'ANONYMOUS_CONFIGURED_NO_PROBE', 'PRESENT_UNVERIFIED', 'KEY_ACCEPTED_FOR_LOOKUP'),
+                      'account_lookup': enum('NOT_TESTED', 'ACCOUNT_RETURNED', 'NOT_FOUND_REPORTED'),
+                      'generation': enum('NOT_TESTED'),
+                  }, {'kudos_state': amount})
               fields(providers['gemini'], {
                   'credential': enum('MISSING', 'PRESENT_UNVERIFIED', 'CATALOG_ACCESS_REPORTED'),
                   'structured_multimodal': enum('NOT_TESTED'),
@@ -177,11 +193,21 @@ jobs:
               }, {
                   'reviewed_ids_listed': lambda v: type(v) is list and all(type(x) is str and x in probe.GEMINI_REVIEWED_IDS for x in v) and len(v) == len(set(v)),
                   'other_ids_count': integer(1000),
+                  'catalog_prefixed_ids_count': integer(1000),
                   'effective_primary_is_default': boolean,
                   'effective_primary_listed': boolean,
                   'effective_fallback_listed': optional_bool,
                   'catalog_scope': enum('RETURNED_PAGE_ONLY'),
               })
+              gemini = providers['gemini']
+              if gemini['credential'] == 'CATALOG_ACCESS_REPORTED':
+                  require({'reviewed_ids_listed', 'other_ids_count', 'catalog_prefixed_ids_count',
+                           'effective_primary_is_default', 'effective_primary_listed',
+                           'effective_fallback_listed', 'catalog_scope'} <= set(gemini))
+                  total = len(gemini['reviewed_ids_listed']) + gemini['other_ids_count']
+                  require(gemini['catalog_prefixed_ids_count'] <= total <= 1000)
+              else:
+                  require(set(gemini) == {'credential', 'structured_multimodal', 'semantic_accuracy'})
               statuses = enum('AUTH_REJECTED', 'ACCESS_DENIED', 'PAYMENT_REQUIRED', 'RATE_LIMITED', 'REDIRECT_BLOCKED', 'NOT_FOUND', 'UPSTREAM_UNAVAILABLE', 'HTTP_ERROR', 'INVALID_CREDENTIAL_FORMAT', 'METADATA_RECEIVED', 'INVALID_SCHEMA', 'RESPONSE_TOO_LARGE', 'INVALID_JSON', 'INVALID_RESPONSE', 'REQUEST_BLOCKED', 'DEADLINE_UNAVAILABLE', 'UNSUPPORTED_ENCODING', 'INVALID_CONTENT_TYPE', 'TRANSPORT_ERROR', 'TIMEOUT', 'TLS_ERROR')
               for result in data['requests'].values():
                   fields(result, {'status': statuses}, {'http_status': lambda v: type(v) is int and 100 <= v <= 599})
@@ -197,7 +223,7 @@ jobs:
           print('PROBE_REPORT_ALLOWLIST_PASS')
           PY
       - name: Upload validated metadata JSON only
-        if: success() && inputs.mode == 'metadata' && inputs.acknowledge_read_only
+        if: success() && (inputs.mode == 'metadata' || inputs.mode == 'gemini-metadata') && inputs.acknowledge_read_only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cyprus-provider-capability-metadata-${{ github.run_id }}-${{ github.run_attempt }}
