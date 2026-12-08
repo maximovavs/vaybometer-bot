@@ -1158,7 +1158,10 @@ def cy_evening_final_publication_path_applies_editorial_voice_once() -> None:
             else:
                 os.environ[key] = value
 
-    assert final_text.count("💬 Настрой на завтра:") == 1
+    # E1-R1 editorial contract: NORMAL_EVENING fires no voice signal (CALM). A
+    # missing signal can also be missing data, so no calm/reassuring voice line
+    # is published (was: exactly one calm "💬 Настрой на завтра:" line).
+    assert final_text.count("💬 Настрой на завтра:") == 0
     assert "💬 По ощущениям дня:" not in final_text
     # Evening context is tomorrow, and the facts are untouched.
     assert "Кипр завтра" in final_text or "завтра" in final_text
@@ -1169,7 +1172,8 @@ def cy_evening_final_publication_path_applies_editorial_voice_once() -> None:
 
     # Re-applying the helper stays idempotent on the evening path too.
     again = safe_module._apply_editorial_voice(final_text, "evening")
-    assert again.count("💬 Настрой на завтра:") == 1
+    assert again.count("💬 Настрой на завтра:") == 0
+    assert again == final_text
 
 
 def cy_evening_factual_formatter_still_omits_editorial_voice() -> None:
@@ -1283,6 +1287,11 @@ def main() -> None:
         check()
         print(f"PASS {check.__name__}")
     print(f"OK: {len(checks)} Cyprus evening FORMAT_V2 checks passed")
+    # E1-R1 editorial regressions run inside this canonical CI step (workflow YAML unchanged).
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import test_e1_editorial_cy
+
+    test_e1_editorial_cy.main()
 
 
 if __name__ == "__main__":

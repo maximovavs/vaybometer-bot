@@ -41,6 +41,7 @@ QUESTION_ID_RE=re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$")
 FACT_KEY_RE=re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$")
 HASH_RE=re.compile(r"^sha256:[0-9a-f]{64}$")
 MAX_QUESTION_CHARS=300;MAX_OPTION_CHARS=100;MAX_EXPLANATION_CHARS=200
+QUIZ_HASHTAG="#КвизКипр"
 
 @dataclass(frozen=True)
 class QuizQuestion:
@@ -185,6 +186,14 @@ def assemble_payload(q:QuizQuestion)->QuizPayload|None:
     question=f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}"
     opts=tuple(_display_option(q,i) for i in range(len(q.options_el)))
     if len(question)>MAX_QUESTION_CHARS or any(len(x)>MAX_OPTION_CHARS for x in opts) or len(q.explanation_ru)>MAX_EXPLANATION_CHARS:return None
+    # E1: section tag appended after the unchanged eligibility check, so the tag can
+    # never make an eligible question ineligible and delivery is unchanged.
+    # Known limit for FUTURE questions: the tag adds len("\n#КвизКипр") == 10 characters,
+    # so a question whose bilingual text is 291..300 characters long stays eligible but is
+    # published WITHOUT #КвизКипр. Every current eligible question (all banks) is <= 290
+    # and carries the tag; tools/test_e1_editorial_cy.py fails if a bank breaks that.
+    tagged=f"{question}\n{QUIZ_HASHTAG}"
+    if len(tagged)<=MAX_QUESTION_CHARS:question=tagged
     return QuizPayload(question,opts,q.correct_option_index,q.explanation_ru)
 def _weather_path(target:date,d:Path)->Path:return d/f"{target.isoformat()}-evening.json"
 def valid_weather_text_receipt(path:Path,target:date)->bool:

@@ -74,7 +74,8 @@ def test_bilingual_quiz_presentation():
     for q in qs:
         payload=quiz.assemble_payload(q)
         check(payload is not None,f"valid Telegram payload: {q.question_id}")
-        check(payload.question==f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}",f"two flags: {q.question_id}")
+        # E1-R1: the native poll question carries the mandatory #КвизКипр tag on its own last line.
+        check(payload.question==f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}\n#КвизКипр",f"two flags + quiz tag: {q.question_id}")
         check(payload.correct_option_index==q.correct_option_index,f"answer index unchanged: {q.question_id}")
         old=tuple(f"{a} — {b}" for a,b in zip(q.options_el,q.options_ru))
         if payload.options!=old:changed.add(q.question_id)
