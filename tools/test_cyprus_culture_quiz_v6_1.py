@@ -76,7 +76,8 @@ def test_inactive_explanation_only_contract() -> None:
         payload = quiz.assemble_payload(q)
         assert payload is not None, q.question_id
         assert payload.correct_option_index == q.correct_option_index
-        assert payload.question == f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}"
+        # E1-R1: the native poll question carries the mandatory #КвизКипр tag on its own last line.
+        assert payload.question == f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}\n#КвизКипр"
     assert str(quiz.DEFAULT_BANK_PATH).endswith("v2026-10-exam-core-v5/questions.jsonl")
     workflow = WORKFLOW.read_text("utf-8")
     assert 'CY_CULTURE_QUIZ_BANK_PATH: "data/cyprus_culture/v2026-10-exam-core-v6-4/questions.jsonl"' in workflow

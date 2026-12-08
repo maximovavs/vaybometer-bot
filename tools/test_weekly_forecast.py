@@ -142,8 +142,13 @@ def test_weekly_forecast_structure_without_optional_config() -> None:
     assert "03.07 03.07" not in text
     assert "01.07 19:13–21:33" in text
     assert "03.07 16:15–04.07 00:00" in text
-    assert "море планировать утром или ближе к закату." in text
-    assert text.splitlines()[-1] == "#Кипр #вайбнедели #погода #море #астропогода"
+    # E1-R1 editorial contract: no unconditional time-of-day windows; the water line is
+    # conditional on on-site wind/wave, and the footer follows the weekly taxonomy
+    # (fixed #Кипр #Погода #ВайбНедели plus tags for sections backed by present data).
+    assert "• выход на воду — только по фактическому ветру и волне на месте." in text
+    assert "утром или ближе к закату" not in text
+    assert "планировать на утро" not in text
+    assert text.splitlines()[-1] == "#Кипр #Погода #ВайбНедели #Море #КачествоВоздуха #Космопогода"
     assert not any(phrase in text.lower() for phrase in FORBIDDEN)
     _Parser().feed(text)
 
@@ -183,7 +188,7 @@ def test_weekly_forecast_keeps_stronger_kite_warning_for_high_gusts() -> None:
         astro_events_paths=[Path("__missing_astro_events.json")],
     )
     assert "Кайт/винг: только опытным; порывы могут быть резкими." in text
-    assert text.splitlines()[-1] == "#Кипр #вайбнедели #погода #море #астропогода"
+    assert text.splitlines()[-1] == "#Кипр #Погода #ВайбНедели #Море #КачествоВоздуха #Космопогода"
 
 
 def test_weekly_water_safety_requires_spot_evidence_even_when_week_complete() -> None:

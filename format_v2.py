@@ -216,6 +216,46 @@ def _temperature_note(greeting: str) -> str:
     return "🌡 " + m.group(1).strip() if m else ""
 
 
+# Mirror of visual_context_cy._COASTAL_WORDS (kept equal by tools/test_e1_editorial_cy.py).
+_E1_VISUAL_COASTAL_WORDS = (
+    "море", "моря", "морск", "вода", "воды", "у воды", "пляж", "побереж",
+    "берег", "набереж", "марин", "coast", "sea", "beach", "promenade",
+)
+
+
+# Same evidence and thresholds as editorial_voice._scenario("HOT_UV") over the parsed
+# safe_test_post._cyprus_conditions lines: hottest city >= 32° or UV >= 6.
+_E1_WARM_RE = re.compile(r"Теплее всего\s*[—-]\s*([^()]+)\(([-+]?\d+(?:[\.,]\d+)?)°\)")
+_E1_UV_RE = re.compile(r"УФ(?:-индекс)?\s*(\d+(?:[\.,]\d+)?)")
+
+
+def _e1_sun_safety_due(v2_lines: list[str]) -> bool:
+    temp_line = next((x.strip() for x in v2_lines if x.strip().startswith("🌡 Теплее всего")), "")
+    uv_line = next((x.strip() for x in v2_lines if x.strip().startswith("☀️")), "")
+    warm = _E1_WARM_RE.search(_plain(temp_line))
+    uv = _E1_UV_RE.search(_plain(uv_line))
+    warm_t = float(warm.group(2).replace(",", ".")) if warm else None
+    uv_v = float(uv.group(1).replace(",", ".")) if uv else None
+    return (warm_t is not None and warm_t >= 32) or (uv_v is not None and uv_v >= 6)
+
+
+def _e1_morning_fallback_plan(legacy_tip_line: str, v2_lines: list[str]) -> str:
+    """Neutral morning fallback plan (E1-R1).
+
+    - No unconditional time-of-day/seasonal advice from the legacy "✅ Сегодня" tips.
+    - Sun safety (SPF, shade, drinking) is kept exactly when heat/UV evidence is published.
+    - The visual parser reads this line and treats "вода" as coastal: a waterside clause
+      appears exactly when the legacy tip carried such a word, so visual facts stay unchanged.
+    """
+    legacy_tip = _clean_today_tip(legacy_tip_line).lower() if legacy_tip_line else ""
+    plan = "перед выходом сверить прогноз по своему району"
+    if _e1_sun_safety_due(v2_lines):
+        plan += "; днём — SPF, тень и питьё"
+    if any(word in legacy_tip for word in _E1_VISUAL_COASTAL_WORDS):
+        plan += "; у воды — по ситуации на месте"
+    return plan
+
+
 def _clean_today_tip(line: str) -> str:
     s = str(line or "").strip()
     s = re.sub(r"^✅\s*Сегодня:\s*", "", s)
@@ -638,7 +678,8 @@ def _evening_plan(flags: dict[str, bool]) -> str:
         return "✅ План завтра: утром сверить прогноз воздуха и при повышенных значениях выбрать спокойную нагрузку."
     if flags.get("visibility_haze"):
         return "✅ План завтра: утром проверить видимость, особенно для дороги и побережья."
-    return "✅ План завтра: обычные дела и прогулки, с короткой проверкой ветра и солнца утром."
+    # E1: no favourable default when no signal fired (it may be missing data).
+    return "✅ План завтра: утром сверить прогноз ветра и солнца по своему району."
 
 
 def _clean_air_line(line: str) -> str:
@@ -1228,7 +1269,8 @@ def build_morning_format_v2(region_name: str, safe_legacy_text: str) -> str:
         out.append("☀️ <b>Солнце, Луна и ритм дня</b>")
         out.append(sun[0])
 
-    plan = _clean_today_tip(today_tips[0]) if today_tips else "вода, SPF, тень 11–16, прогулка до полудня"
+    # E1: neutral, evidence-gated fallback; signal-gated plans come from the smart-plan pass.
+    plan = _e1_morning_fallback_plan(today_tips[0] if today_tips else "", out)
     if warning:
         out.append("✅ План: " + plan + "; у моря ориентируйся на фактический ветер.")
     else:

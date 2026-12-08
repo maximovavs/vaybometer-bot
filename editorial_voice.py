@@ -13,13 +13,17 @@ CYPRUS_MORNING_VARIANTS = {
         "погода сегодня локально неоднородная: в разных частях острова условия могут заметно различаться.",
         "день лучше держать гибким: побережье, центр острова и горы могут ощущаться по-разному.",
     ],
+    # E1 contract: bank sizes and, per index, the words that the existing visual
+    # parser reads (dust, haze, heat, sky) match the previous bank, because the final
+    # text including this line feeds visual fact extraction. See tools/test_e1_editorial_cy.py.
+    # E1-R1 repair: HOT_UV/POOR_AIR phrases are templates. "{d}" names only the driver
+    # that actually fired in the parsed evidence (see _hot_uv_driver/_poor_air_driver);
+    # no references to other lines and no comparison with "usual" values.
     "HOT_UV": [
-        # HOT_UV can fire on a UV-only day below the heat threshold, so these phrases
-        # describe the load of the day without asserting heat that may not exist.
-        "погода сегодня задаёт более требовательный темп, и тело это почувствует.",
-        "день может ощущаться тяжелее, чем показывает один термометр.",
-        "силы могут уходить быстрее обычного, и усталость к вечеру будет закономерной.",
-        "это день про выносливость, а не про скорость.",
+        "главный фактор дня — {d}.",
+        "днём на первом плане — {d}.",
+        "в фокусе дня — {d}.",
+        "главное по погоде сегодня — {d}.",
     ],
     "WINDY_COAST": [
         "у воды порывы будут заметно менять ощущение комфорта.",
@@ -27,14 +31,14 @@ CYPRUS_MORNING_VARIANTS = {
         "море сегодня живое и шумное — ветер будет ощущаться даже с берега.",
     ],
     "POOR_AIR": [
-        "воздух сегодня заметно тяжелее обычного, и дыхание это чувствует.",
-        "сегодня стоит ориентироваться не только на температуру, но и на собственное самочувствие.",
-        "при чувствительности к пыли такой день ощущается более утомительным, чем выглядит.",
+        # E1: report the measured air signal; no causal health claims.
+        "качество воздуха: {d}.",
+        "сегодня стоит учитывать качество воздуха: {d}.",
+        "при чувствительности к пыли стоит учитывать качество воздуха: {d}.",
     ],
-    "CALM": [
-        "день держится ровно, без резких перепадов.",
-        "погода сегодня предсказуемая — без сюрпризов в обе стороны.",
-    ],
+    # E1: CALM is chosen when no signal fired, which can also mean missing data.
+    # The caller cannot prove complete evidence, so no voice line is published.
+    "CALM": [],
 }
 
 CYPRUS_EVENING_VARIANTS = {
@@ -43,10 +47,9 @@ CYPRUS_EVENING_VARIANTS = {
         "побережье, центр и горы завтра проживут день по-своему.",
     ],
     "HOT_UV": [
-        # Same UV-only caveat as the morning bank: no unconditional heat claims.
-        "завтрашний день может ощущаться тяжелее, чем выглядит в прогнозе.",
-        "день обещает быть более требовательным к запасу сил, чем кажется утром.",
-        "завтра тело может уставать быстрее обычного, и это ожидаемо.",
+        "главный фактор завтра — {d}.",
+        "завтра днём на первом плане — {d}.",
+        "в фокусе завтрашнего дня — {d}.",
     ],
     "WINDY_COAST": [
         "у моря завтра ветер будет заметно менять ощущение комфорта.",
@@ -54,21 +57,21 @@ CYPRUS_EVENING_VARIANTS = {
         "ветер завтра станет главным ощущением дня у воды.",
     ],
     "POOR_AIR": [
-        "если воздух останется тяжёлым, завтрашний день будет ощущаться более вязким.",
-        "при чувствительности к пыли такой день утомляет заметнее обычного.",
-        "температура завтра — не единственный ориентир: воздух тоже влияет на самочувствие.",
+        "качество воздуха по прогнозу на завтра: {d}.",
+        "при чувствительности к пыли завтра стоит учитывать качество воздуха: {d}.",
+        "завтра стоит учитывать качество воздуха: {d}.",
     ],
-    "CALM": [
-        "завтрашний день выглядит предсказуемым — резких сюрпризов погода не обещает.",
-        "завтра погода держится ровно, без заметных перепадов.",
-    ],
+    "CALM": [],
 }
 
+# E1: the weekly line states what the post is based on, not a motivational rhythm.
 CYPRUS_WEEKLY_VARIANTS = [
-    "Не пытаться прожить неделю на максимальной мощности. Лучший результат даст ритм: активное утро, дневная пауза и более свободный вечер.",
-    "Эта неделя про разумное распределение сил. Не всё нужно успеть до того, как тело попросит остановиться.",
-    "Сейчас особенно важно не путать продуктивность с постоянной активностью. Паузы тоже будут частью хорошего результата.",
+    "Ключевые ориентиры недели — в блоках погоды, моря и воздуха ниже; решения по конкретным дням лучше сверять с ежедневными прогнозами.",
+    "Неделя описана по собранному прогнозу ниже; детали по дням уточнят ежедневные выпуски.",
 ]
+CYPRUS_WEEKLY_INCOMPLETE = (
+    "Полный недельный прогноз пока не собран, поэтому общих выводов о неделе нет; ориентир — ежедневные выпуски."
+)
 
 
 def deterministic_variant(region: str, date_value: Any, scenario: str, variants: Iterable[str]) -> str:
@@ -116,18 +119,58 @@ def _scenario(conditions: dict[str, Any]) -> str:
     return "CALM"
 
 
+def _hot_uv_driver(conditions: dict[str, Any]) -> str:
+    """Name only the HOT_UV driver(s) present in the parsed evidence (thresholds of _scenario)."""
+    max_temp = _num(conditions.get("max_temp"))
+    uv = _num(conditions.get("uv"))
+    heat = bool(conditions.get("heat")) or isinstance(max_temp, (int, float)) and max_temp >= 32
+    sun = bool(conditions.get("uv_high")) or isinstance(uv, (int, float)) and uv >= 6
+    if heat and sun:
+        return "жара и высокий УФ"
+    if heat:
+        return "дневная жара"
+    return "высокий УФ" if sun else ""
+
+
+def _poor_air_driver(conditions: dict[str, Any]) -> str:
+    """Name only the measured air parameters over the existing _scenario thresholds."""
+    aqi, pm25, pm10 = (_num(conditions.get(k)) for k in ("aqi", "pm25", "pm10"))
+    # "общий индекс" (AQI) avoids the token "aqi": the visual parser treats a line holding a
+    # weather token and "пыл" as dust evidence, so "AQI" next to the dust wording would add a fact.
+    params = [name for name, value, limit in (("общий индекс", aqi, 100), ("PM₂.₅", pm25, 20), ("PM₁₀", pm10, 50))
+              if isinstance(value, (int, float)) and value >= limit]
+    if params:
+        names = params[0] if len(params) == 1 else ", ".join(params[:-1]) + " и " + params[-1]
+        return f"{names} — в неблагоприятной зоне"
+    # Explicit wording in the post ("воздух неидеален", smoke/dust) without a measured exceedance.
+    return "отмечено как неидеальное" if conditions.get("poor_air") else ""
+
+
+def _evidence_phrase(template: str, scenario: str, conditions: dict[str, Any]) -> str:
+    if "{d}" not in template:
+        return template
+    driver = _hot_uv_driver(conditions) if scenario == "HOT_UV" else _poor_air_driver(conditions)
+    # No evidence for the driver means no claim: publish no voice line.
+    return template.replace("{d}", driver) if driver else ""
+
+
 def build_morning_human_line(region: str, date_value: Any, conditions: dict[str, Any]) -> str:
     scenario = _scenario(conditions)
     phrase = deterministic_variant(region, date_value, scenario, CYPRUS_MORNING_VARIANTS[scenario])
-    return f"💬 По ощущениям дня: {phrase}"
+    phrase = _evidence_phrase(phrase, scenario, conditions)
+    return f"💬 По ощущениям дня: {phrase}" if phrase else ""
 
 
 def build_evening_human_line(region: str, date_value: Any, conditions: dict[str, Any]) -> str:
     scenario = _scenario(conditions)
     phrase = deterministic_variant(region, date_value, f"EVENING_{scenario}", CYPRUS_EVENING_VARIANTS[scenario])
-    return f"💬 Настрой на завтра: {phrase}"
+    phrase = _evidence_phrase(phrase, scenario, conditions)
+    return f"💬 Настрой на завтра: {phrase}" if phrase else ""
 
 
 def build_weekly_meaning(region: str, start_date: date | str, metrics: dict[str, Any]) -> str:
+    # The caller passes {} when weekly coverage is incomplete: no conclusion then.
+    if not metrics:
+        return CYPRUS_WEEKLY_INCOMPLETE
     scenario = "WEEKLY_HOT_UV" if _num(metrics.get("tmax_max")) and float(metrics["tmax_max"]) >= 32 else "WEEKLY"
     return deterministic_variant(region, start_date, scenario, CYPRUS_WEEKLY_VARIANTS)

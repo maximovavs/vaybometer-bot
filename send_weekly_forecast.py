@@ -31,7 +31,6 @@ SNAPSHOT_REGION = "cyprus"
 TZ_STR = os.getenv("TZ", "Asia/Nicosia")
 ISLAND_POINTS = [*MARINE_CITIES.items(), *INLAND_CITIES.items()]
 SEA_POINTS = list(MARINE_CITIES.items())
-HASHTAGS = "#Кипр #вайбнедели #погода #море #астропогода"
 
 MONTHS_RU = {
     1: "января",
@@ -362,10 +361,11 @@ def _sea_line(sea_temps: list[float] | None) -> str:
     values = [float(x) for x in sea_temps or [] if isinstance(x, (int, float))]
     if values:
         low, high = min(values), max(values)
+        # E1: a water-temperature snapshot is not a time-of-day recommendation.
         if round(low) == round(high):
-            return f"Средняя вода около {_fmt_num(sum(values) / len(values))}°C; лучше утром или ближе к закату."
-        return f"Средняя вода {_fmt_num(low)}–{_fmt_num(high)}°C; лучше утром или ближе к закату."
-    return "Данные по воде обновятся ближе к неделе; у берега комфортнее утром и вечером."
+            return f"Средняя вода около {_fmt_num(sum(values) / len(values))}°C — снимок на момент составления."
+        return f"Средняя вода {_fmt_num(low)}–{_fmt_num(high)}°C — снимок на момент составления."
+    return "Данные по воде обновятся ближе к неделе."
 
 
 def _water_sport_lines(metrics: dict[str, Any]) -> list[str]:
@@ -518,17 +518,38 @@ def _lunar_lines(start: date, lunar_data: dict[str, Any] | None, astro_events: l
 
 
 def _plan_lines(metrics: dict[str, Any], poor_air: bool, elevated_kp: bool, lunar_lines: list[str]) -> list[str]:
-    lines = ["• важное и активное планировать на утро;"]
-    if isinstance(metrics.get("uv_max"), (int, float)) and metrics["uv_max"] >= 6:
-        lines.append("• держать воду, SPF и тень в дневные часы;")
+    # E1: no unconditional time-of-day windows and no scheduling advice derived from
+    # Kp or lunar VoC. Favourable guidance needs complete weekly coverage (metrics={}
+    # when coverage is incomplete); existing UV threshold is unchanged.
+    if not metrics:
+        lines = ["• ориентироваться на ежедневные прогнозы: полный недельный прогноз пока не собран;"]
     else:
-        lines.append("• оставлять буфер на дорогу и бытовые дела;")
+        lines = ["• решения по конкретным дням сверять с ежедневными прогнозами;"]
+        if isinstance(metrics.get("uv_max"), (int, float)) and metrics["uv_max"] >= 6:
+            lines.append("• в дневные часы учитывать высокий UV: вода, SPF и тень;")
     if poor_air:
         lines.append("• при пыли/дымке сокращать активность на улице;")
-    if elevated_kp or any("VoC" in line for line in lunar_lines):
-        lines.append("• не перегружать дни с нестабильным фоном, важное подтверждать дважды;")
-    lines.append("• море планировать утром или ближе к закату.")
+    lines.append("• выход на воду — только по фактическому ветру и волне на месте.")
     return lines[:5]
+
+
+# _lunar_lines() falls back to this line when there is no lunar data; it is not evidence.
+_LUNAR_NO_DATA_LINE = "Лунный фон недели спокойный: планируй важное без спешки и оставляй буфер."
+
+
+def _weekly_hashtags(sea_temps: list[float] | None, poor_air: bool, kp_tuple: tuple[Any, ...] | None,
+                     lunar_lines: list[str]) -> str:
+    """E1 taxonomy: fixed region/rubric tags plus section tags backed by present data."""
+    tags = ["#Кипр", "#Погода", "#ВайбНедели"]
+    if any(isinstance(x, (int, float)) for x in sea_temps or []):
+        tags.append("#Море")
+    if poor_air:
+        tags.append("#КачествоВоздуха")
+    if kp_tuple and _num(kp_tuple[0]) is not None:  # same test as the Kp section
+        tags.append("#Космопогода")
+    if any(line != _LUNAR_NO_DATA_LINE for line in lunar_lines or []):
+        tags.append("#АстроРитм")
+    return " ".join(tags[:6])
 
 
 def build_weekly_forecast(
@@ -591,7 +612,7 @@ def build_weekly_forecast(
         "✅ Как прожить неделю",
         *plan,
         "",
-        HASHTAGS,
+        _weekly_hashtags(sea_temps, poor_air, kp_tuple, lunar),
     ]
     text = "\n".join(lines).strip()
     for phrase in FORBIDDEN_PHRASES:

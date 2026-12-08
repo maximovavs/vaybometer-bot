@@ -163,12 +163,28 @@ def _voice_line(text: str, prefix: str) -> str:
     return next(line for line in text.splitlines() if line.startswith(prefix))
 
 
+def _expand(values: list[str]) -> set[str]:
+    # E1-R1 repair: HOT_UV/POOR_AIR phrases are evidence-bound templates ("{d}" = the driver that
+    # fired); membership is checked against every wording the module can publish.
+    import editorial_voice as _ev
+
+    drivers = {_ev._hot_uv_driver(c) for c in ({"max_temp": 33}, {"uv": 7}, {"max_temp": 33, "uv": 7})}
+    drivers |= {_ev._poor_air_driver(dict(zip(("aqi", "pm25", "pm10"), v)))
+                for v in ((150, None, None), (None, 30, None), (None, None, 80), (150, 30, None),
+                          (150, None, 80), (None, 30, 80), (150, 30, 80))}
+    drivers.add(_ev._poor_air_driver({"poor_air": True}))
+    out: set[str] = set()
+    for value in values:
+        out.update({value.replace("{d}", d) for d in drivers} if "{d}" in value else {value})
+    return out
+
+
 def _phrases(bank: dict[str, list[str]], scenario: str | None = None) -> set[str]:
     if scenario:
-        return set(bank[scenario])
+        return _expand(bank[scenario])
     out: set[str] = set()
     for values in bank.values():
-        out.update(values)
+        out.update(_expand(values))
     return out
 
 
@@ -212,9 +228,28 @@ LUNAR_MORNING = """<b>🌅 Кипр сегодня (27.06.2026)</b>
 """
 
 
+# E1-R1: LUNAR_MORNING and EVENING carry no parsed voice signal (temperature/UV/wind
+# are not parsed from them), i.e. the "unknown" case, which publishes no voice line.
+# The mechanics below therefore use a fixture with a confirmed air signal.
+LUNAR_MORNING_POOR_AIR = LUNAR_MORNING.replace(
+    "AQI 58 (умеренный) • PM₂.₅ 14 / PM₁₀ 31", "AQI 125 (высокий) • PM₂.₅ 20 / PM₁₀ 69"
+)
+
+
+def test_editorial_voice_unknown_signal_publishes_no_voice_line() -> None:
+    """E1-R1: unknown must not become calm; no signal -> no 💬 line, text unchanged."""
+    for source, mode in ((LUNAR_MORNING, "morning"), (EVENING, "evening")):
+        out = _apply_editorial_voice(source, mode)
+        assert "💬" not in out, mode
+        assert [l for l in out.splitlines() if l.strip()] == [l for l in source.splitlines() if l.strip()], mode
+        low = out.lower()
+        for phrase in ("предсказуем", "не спорит", "без сюрпризов", "сюрпризов погода не обещает"):
+            assert phrase not in low, phrase
+
+
 def test_editorial_voice_is_applied_once_and_is_idempotent() -> None:
     """Re-applying the helper must never duplicate the 💬 line."""
-    once = _apply_editorial_voice(LUNAR_MORNING, "morning")
+    once = _apply_editorial_voice(LUNAR_MORNING_POOR_AIR, "morning")
     twice = _apply_editorial_voice(once, "morning")
     thrice = _apply_editorial_voice(twice, "morning")
     assert once.count("💬 По ощущениям дня:") == 1
@@ -241,8 +276,8 @@ def test_editorial_voice_never_strips_real_lunar_lines() -> None:
 
 def test_editorial_voice_does_not_change_factual_values() -> None:
     """Injecting voice must leave weather/air/lunar facts byte-identical."""
-    before = [line for line in LUNAR_MORNING.splitlines() if line.strip()]
-    after = _apply_editorial_voice(LUNAR_MORNING, "morning")
+    before = [line for line in LUNAR_MORNING_POOR_AIR.splitlines() if line.strip()]
+    after = _apply_editorial_voice(LUNAR_MORNING_POOR_AIR, "morning")
     after_lines = [line for line in after.splitlines() if line.strip()]
     voice_lines = [line for line in after_lines if line.startswith("💬 По ощущениям дня:")]
     assert len(voice_lines) == 1
@@ -252,12 +287,13 @@ def test_editorial_voice_does_not_change_factual_values() -> None:
 
 
 def test_editorial_voice_keeps_hashtags_last_and_html_valid() -> None:
-    for source, mode, prefix in (
-        (LUNAR_MORNING, "morning", "💬 По ощущениям дня:"),
-        (EVENING, "evening", "💬 Настрой на завтра:"),
+    for source, mode, prefix, expected in (
+        (LUNAR_MORNING_POOR_AIR, "morning", "💬 По ощущениям дня:", 1),
+        # E1-R1: no parsed signal -> no voice line (was 1 calm line).
+        (EVENING, "evening", "💬 Настрой на завтра:", 0),
     ):
         text = _apply_editorial_voice(source, mode)
-        assert text.count(prefix) == 1
+        assert text.count(prefix) == expected
         lines = [line for line in text.splitlines() if line.strip()]
         assert lines[-1].startswith("#"), mode
         _Parser().feed(text)
@@ -394,6 +430,9 @@ def test_hot_uv_bank_makes_no_heat_claim_on_uv_only_day() -> None:
     assert evening.startswith("💬 Настрой на завтра: ")
     assert morning.split(": ", 1)[1] in _phrases(CYPRUS_MORNING_VARIANTS, "HOT_UV")
     assert evening.split(": ", 1)[1] in _phrases(CYPRUS_EVENING_VARIANTS, "HOT_UV")
+    # E1-R1 repair: the UV-only driver names UV, never heat, and points to no other line.
+    for line in (morning, evening):
+        assert "высокий УФ" in line and "жар" not in line and "выше" not in line, line
 
     # The whole bank must be safe, not just the variant this date happens to pick.
     for bank_name, bank in (

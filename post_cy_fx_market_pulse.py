@@ -290,9 +290,14 @@ def build_market_pulse_block() -> str:
     return "📊 <b>Пульс рынков</b>\n" + "\n".join(items) + "\n<i>Инфо-ориентир, не инвестрекомендация.</i>"
 
 
+FX_HASHTAGS = "#Кипр #КурсыВалют #Рынки"
+
+
 def _ensure_markets_hashtag(fx_text: str) -> str:
-    if "#Кипр #курсы_валют" in fx_text and "#Кипр #курсы_валют #рынки" not in fx_text:
-        return fx_text.replace("#Кипр #курсы_валют", "#Кипр #курсы_валют #рынки", 1)
+    # E1 taxonomy: the legacy formatter tag line is normalised to one canonical footer.
+    for legacy in ("#Кипр #курсы_валют #рынки", "#Кипр #курсы_валют"):
+        if legacy in fx_text:
+            return fx_text.replace(legacy, FX_HASHTAGS, 1)
     return fx_text
 
 

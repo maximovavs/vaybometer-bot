@@ -1510,6 +1510,46 @@ def _apply_editorial_voice(v2_text: str, mode: str) -> str:
     )
 
 
+_CY_SEA_FACT_RE = re.compile(r"(?:🌊[^\n]*\d+(?:[.,]\d+)?\s*°C|вода\s+\d+(?:[.,]\d+)?\s*°C)", re.I)
+
+
+def _cy_daily_hashtags(text: str, mode: str) -> str:
+    """E1 hashtag taxonomy for the final FORMAT_V2 daily post.
+
+    Region, rubric and day are fixed. Event tags are added only when the final
+    text already carries the confirmed evidence, read by the existing parsers;
+    hashtag lines are excluded from the evidence. No new thresholds.
+
+    The final text, footer included, feeds the visual parser, which reads
+    storm/fog/dust words anywhere in the text. #Гроза, #Туман and #Пыль would
+    therefore change visual facts and are deferred; only tags the parser does
+    not read are emitted here.
+    """
+    body = "\n".join(
+        line for line in str(text or "").splitlines() if not line.strip().startswith("#")
+    )
+    tags = ["#Кипр", "#Погода", "#Сегодня" if str(mode or "").startswith("morn") else "#Завтра"]
+    from editorial_voice import _scenario as _voice_scenario
+
+    try:
+        poor_air = _voice_scenario(_cyprus_voice_conditions(body, mode)) == "POOR_AIR"
+    except Exception:  # a hashtag must never block publication: fixed tags only
+        logging.warning("Cyprus hashtag taxonomy: air evidence unreadable; using fixed tags")
+        return " ".join(tags)
+    if poor_air:
+        tags.append("#КачествоВоздуха")
+    # #Море needs a sea-temperature line that the visual parser already reads as
+    # coastal, so the footer word "море" never adds the first coastal signal.
+    from format_v2 import _E1_VISUAL_COASTAL_WORDS
+
+    if any(
+        _CY_SEA_FACT_RE.search(_plain(line)) and any(w in _plain(line).lower() for w in _E1_VISUAL_COASTAL_WORDS)
+        for line in body.splitlines()
+    ):
+        tags.append("#Море")
+    return " ".join(list(dict.fromkeys(tags))[:6])
+
+
 def finalize_hashtags_at_end(text: str, canonical_hashtags: str | None = None) -> str:
     """Move hashtag-only lines to one deterministic final non-empty line."""
     body: list[str] = []
@@ -3977,7 +4017,7 @@ async def main() -> None:
 
     final_result.text = finalize_hashtags_at_end(
         final_result.text,
-        canonical_hashtags=_CY_CANONICAL_DAILY_HASHTAGS if use_format_v2 else None,
+        canonical_hashtags=_cy_daily_hashtags(final_result.text, mode) if use_format_v2 else None,
     )
     # Reorder only Telegram delivery chunks, not the weather text used by
     # visual generation, date receipts, diagnostics and existing safeguards.
