@@ -5,6 +5,7 @@ import csv
 import io
 import datetime as dt
 import http.client
+import hashlib
 import json
 import math
 import os
@@ -15,6 +16,7 @@ import sys
 import urllib.parse as u
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from pathlib import Path
 
 UTC = dt.timezone.utc
 BASE = '/collections/observations'
@@ -27,6 +29,7 @@ AWC = 'aviationweather.gov'
 REVIEWED_GATEWAY_PATH = None
 AUTH_HEADER = 'apikey'
 LIMIT = 6
+CYPRUS_PUBLIC_LIMIT = 5
 MAX_BODY = 8 * 1024 * 1024
 TIMEOUT = 12
 ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z')
@@ -98,34 +101,176 @@ def summarize(samples, window, cadence_s, *, source, station, height_m, paramete
     elif times and not bad and window.end<=window.as_of and max(gaps)<=cadence_s and ratio>=0.95: status='COVERAGE_CANDIDATE'
     return {'source':source,'station_id':station,'data_kind':'observation_candidate','parameter':parameter,'unit':'C' if parameter=='air_temperature' else unit,'sensor_height_m':height_m,'window':window.report(),'sample_count':len(times),'invalid_samples':bad,'max_gap_seconds':max(gaps),'coverage_ratio':ratio,'cadence_assumption_seconds':cadence_s,'first_sample_utc':iso(times[0]) if times else None,'last_sample_utc':iso(times[-1]) if times else None,'last_sample_age_seconds':(window.as_of-times[-1]).total_seconds() if times else None,'end_gap_seconds':(window.stop-times[-1]).total_seconds() if times else None,'sample_min_c':min(points.values()) if points and parameter=='air_temperature' and not conflict else None,'quality_status':status,'minimum_method':'sample_minimum_not_true_extreme','night_minimum_c':None,'road_ice_status':'UNKNOWN','qc_status':'NOT_ACCEPTED_FOR_PUBLICATION'}
 
+def public_evidence_target(host, path):
+    """Only the existing, credential-free Cyprus diagnostic GET targets."""
+    if host == DOM:
+        return path == '/AWS/OpenData/CyDoM.xml'
+    if host != ESOH:
+        return False
+    if path in (BASE, BASE + '/locations'):
+        return True
+    route, sep, query = path.partition('?')
+    prefix = BASE + '/locations/'
+    if not sep or not route.startswith(prefix) or not ID.fullmatch(route[len(prefix):]):
+        return False
+    try:
+        pairs = u.parse_qsl(query, strict_parsing=True, max_num_fields=3)
+        q = dict(pairs)
+        if len(pairs) != 3 or set(q) != {'parameter-name', 'level', 'datetime'}:
+            return False
+        start, end = q['datetime'].split('/')
+        return (q['parameter-name'] == 'air_temperature:*:*:*' and q['level'] == '1.5/2.0'
+                and iso(timestamp(start)) == start and iso(timestamp(end)) == end
+                and timestamp(start) < timestamp(end) and u.urlencode(pairs) == query)
+    except (ValueError, KeyError):
+        return False
+
+
+class EvidenceStore:
+    """Public-only bounded evidence; raw entity bytes are never printed or executed.
+
+    Capture is at the HTTP client boundary, not a packet trace. Headers are reduced
+    to safe enums; arbitrary headers, cookies, redirect targets and auth bodies
+    are not retained. Files are untrusted public-source evidence, not publication.
+    """
+    def __init__(self, directory, window):
+        self.directory = Path(directory)
+        self.directory.mkdir(mode=0o700, exist_ok=False)
+        context = {}
+        for name, pattern in (('GITHUB_SHA', r'[0-9a-f]{40}'),
+                              ('GITHUB_RUN_ID', r'[0-9]{1,20}'),
+                              ('GITHUB_RUN_ATTEMPT', r'[0-9]{1,10}')):
+            value = os.environ.get(name, '')
+            context[name] = value if re.fullmatch(pattern, value) else None
+        self.write_json('context.json', {'format': 'night-minimum-public-evidence-v2',
+                        'region': 'cyprus', 'window': window.report(),
+                        'request_budget': CYPRUS_PUBLIC_LIMIT, 'max_body_bytes': MAX_BODY,
+                        'provider_credentials_sent': False, 'publication_eligible': False,
+                        'provenance_basis': 'http_client_call_not_wire_trace', 'runner': context})
+
+    def write_json(self, filename, data):
+        # Atomic metadata replacement; only fixed filenames inside a new directory.
+        dest = self.directory / filename
+        tmp = dest.with_suffix('.tmp')
+        with tmp.open('x', encoding='utf-8') as stream:
+            json.dump(data, stream, allow_nan=False, sort_keys=True, indent=2)
+            stream.write('\n')
+        tmp.replace(dest)
+
+    def begin(self, number, host, path):
+        record = {'sequence': number, 'method': 'GET', 'url': 'https://' + host + path,
+                  'attempt_started_at_utc': iso(dt.datetime.now(UTC)),
+                  'request_call_started_at_utc': None, 'http_status': None,
+                  'response_headers_at_utc': None, 'content_type': None,
+                  'content_encoding': None, 'declared_content_length': None,
+                  'body_file': None, 'body_bytes': None,
+                  'body_sha256': None, 'capture_status': 'ATTEMPT_STARTED',
+                  'transport_status': 'ATTEMPT_STARTED'}
+        self.save(record)
+        return record
+
+    def save(self, record):
+        self.write_json(f"request-{record['sequence']:02d}.json", record)
+
+    def body(self, record, body):
+        filename = f"response-{record['sequence']:02d}.body"
+        dest = self.directory / filename
+        tmp = dest.with_suffix('.tmp')
+        with tmp.open('xb') as stream:
+            stream.write(body)
+        tmp.replace(dest)
+        record.update(body_file=filename, body_bytes=len(body),
+                      body_sha256=hashlib.sha256(body).hexdigest(),
+                      capture_status='FULL_HTTP_ENTITY_BYTES')
+
+
 class Transport:
     """Fixed TLS hosts, direct HTTPS, no proxies, redirects, cookies or retries."""
-    def __init__(self): self.calls=0
+    def __init__(self, evidence=None):
+        self.calls=0
+        self.evidence=evidence
+
     def get(self, host, path, *, key=None):
         if host not in (ESOH,GATEWAY,DOM,AWC) or not path.startswith('/') or path.startswith('//') or '\r' in path or '\n' in path:
             raise ProbeError('TARGET_BLOCKED')
         if key is not None and (host!=GATEWAY or not REVIEWED_GATEWAY_PATH or path!=REVIEWED_GATEWAY_PATH):
             raise ProbeError('KEY_TARGET_BLOCKED')
-        if self.calls>=LIMIT: raise ProbeError('BUDGET_EXHAUSTED')
+        if self.evidence is not None and (key is not None or not public_evidence_target(host, path)):
+            raise ProbeError('TARGET_BLOCKED')
+        if self.calls >= (CYPRUS_PUBLIC_LIMIT if self.evidence is not None else LIMIT):
+            raise ProbeError('BUDGET_EXHAUSTED')
         self.calls+=1
         headers={'User-Agent':'VayboMeter-SourceCapability-R1/1.0','Accept':'application/json, application/prs.coverage+json, application/xml, text/xml','Accept-Encoding':'identity'}
         if key is not None: headers[AUTH_HEADER]=key
+        record = self.evidence.begin(self.calls, host, path) if self.evidence is not None else None
         conn=None
+        # Keep evidence I/O outside the network exception translation. Any file
+        # write failure aborts the run rather than being mistaken for a provider error.
+        captured = None
         try:
-            conn=http.client.HTTPSConnection(host,timeout=TIMEOUT,context=ssl.create_default_context())
-            conn.request('GET',path,headers=headers)
-            with conn.getresponse() as r:
-                status=r.status
-                if status!=200: return status,b''
-                if r.getheader('Content-Encoding','identity').lower()!='identity': raise ProbeError('ENCODING_UNSUPPORTED')
-                body=r.read(MAX_BODY+1)
-                if len(body)>MAX_BODY: raise ProbeError('BODY_LIMIT')
-                return status,body
-        except ProbeError: raise
-        except TimeoutError: raise ProbeError('TIMEOUT') from None
-        except (OSError,http.client.HTTPException,ValueError): raise ProbeError('TRANSPORT_ERROR') from None
+            try:
+                conn=http.client.HTTPSConnection(host,timeout=TIMEOUT,context=ssl.create_default_context())
+                if record is not None:
+                    record['request_call_started_at_utc'] = iso(dt.datetime.now(UTC))
+                conn.request('GET',path,headers=headers)
+                with conn.getresponse() as r:
+                    status=r.status
+                    if record is not None:
+                        mime = (r.getheader('Content-Type', '') or '').split(';', 1)[0].strip().lower()
+                        record.update(http_status=status, response_headers_at_utc=iso(dt.datetime.now(UTC)),
+                                      content_type=mime if mime in ('application/json', 'application/problem+json',
+                                          'application/prs.coverage+json', 'application/geo+json',
+                                          'application/xml', 'text/xml', 'text/plain', 'text/html') else 'OTHER_OR_MISSING')
+                        # Do not collect redirect, authentication, rate-limit or other
+                        # unreviewed error bodies. 404 is essential for the R1 RCA.
+                        if status not in (200, 400, 404, 422):
+                            record.update(capture_status='STATUS_NOT_CAPTURED', transport_status=classify(status,b''))
+                            return status,b''
+                        if r.getheader('WWW-Authenticate') or r.getheader('Proxy-Authenticate'):
+                            record.update(capture_status='AUTH_CHALLENGE_NOT_CAPTURED', transport_status='AUTH_CHALLENGE_BLOCKED')
+                            raise ProbeError('AUTH_CHALLENGE_BLOCKED')
+                    elif status!=200:
+                        return status,b''
+                    encoding = r.getheader('Content-Encoding','identity').lower()
+                    if record is not None:
+                        record['content_encoding'] = 'identity' if encoding == 'identity' else 'UNSUPPORTED'
+                    if encoding!='identity': raise ProbeError('ENCODING_UNSUPPORTED')
+                    if record is not None:
+                        # http.client decrements length on bounded reads; a short
+                        # EOF need not raise IncompleteRead when read(amt) is used.
+                        declared = r.length
+                        if isinstance(declared,int) and declared >= 0:
+                            record['declared_content_length'] = declared
+                            if declared > MAX_BODY: raise ProbeError('BODY_LIMIT')
+                    body=r.read(MAX_BODY+1)
+                    if len(body)>MAX_BODY: raise ProbeError('BODY_LIMIT')
+                    if record is not None and record['declared_content_length'] is not None and len(body)!=record['declared_content_length']:
+                        raise ProbeError('INCOMPLETE_BODY')
+                    if record is not None:
+                        captured = body
+                        record.update(capture_status='BODY_READ_PENDING_SAVE', transport_status=classify(status,body))
+                    # Non-200 bytes are evidence only, never passed to a parser.
+                    return status,body if status==200 else b''
+            except ProbeError as e:
+                if record is not None:
+                    record['transport_status'] = str(e)
+                    if record['capture_status'] == 'ATTEMPT_STARTED': record['capture_status'] = str(e)
+                raise
+            except TimeoutError:
+                if record is not None: record.update(transport_status='TIMEOUT', capture_status='TIMEOUT')
+                raise ProbeError('TIMEOUT') from None
+            except (OSError,http.client.HTTPException,ValueError):
+                if record is not None: record.update(transport_status='TRANSPORT_ERROR', capture_status='TRANSPORT_ERROR')
+                raise ProbeError('TRANSPORT_ERROR') from None
+            finally:
+                if conn: conn.close()
         finally:
-            if conn: conn.close()
+            if record is not None:
+                record['finished_at_utc'] = iso(dt.datetime.now(UTC))
+                if captured is not None:
+                    self.evidence.body(record, captured)
+                self.evidence.save(record)
+
 
 def classify(status, body):
     if status==200: return 'RESPONSE_RECEIVED' if body.strip() else 'EMPTY'
@@ -150,7 +295,7 @@ def request(transport,host,path,parser,*,key=None):
         return result
     except ProbeError as e:
         # Never echo exception strings from provider / transport.
-        allowed={'TARGET_BLOCKED','KEY_TARGET_BLOCKED','BUDGET_EXHAUSTED','BODY_LIMIT','ENCODING_UNSUPPORTED','TRANSPORT_ERROR','TIMEOUT'}
+        allowed={'TARGET_BLOCKED','KEY_TARGET_BLOCKED','BUDGET_EXHAUSTED','BODY_LIMIT','ENCODING_UNSUPPORTED','TRANSPORT_ERROR','TIMEOUT','AUTH_CHALLENGE_BLOCKED','INCOMPLETE_BODY'}
         return {'transport_status':str(e) if str(e) in allowed else 'PROBE_ERROR'}
 
 def decode(body):
@@ -255,7 +400,7 @@ def public_probe(region,window,transport):
     out={'region':region,'mode':'public_capability','window':window.report(),'key_status':'KEY_NOT_USED','publication_eligible':False}
     if region=='cyprus':
         out['esoh_metadata']=request(transport,ESOH,BASE,metadata)
-        if out['esoh_metadata']['transport_status'] in ('RATE_LIMITED','UNAUTHORIZED','FORBIDDEN'):
+        if out['esoh_metadata']['transport_status'] in ('RATE_LIMITED','UNAUTHORIZED','FORBIDDEN','AUTH_CHALLENGE_BLOCKED'):
             out['esoh_locations']={'transport_status':'SKIPPED_PROVIDER_BLOCKED'}
         else:
             out['esoh_locations']=request(transport,ESOH,BASE+'/locations',locations)
@@ -269,7 +414,7 @@ def public_probe(region,window,transport):
         for sid in picks:
             query=u.urlencode({'parameter-name':'air_temperature:*:*:*','level':'1.5/2.0','datetime':iso(window.start)+'/'+iso(window.stop)})
             out['esoh_series'][sid]=request(transport,ESOH,BASE+'/locations/'+sid+'?'+query,lambda b,s=sid:coverage(b,s,window))
-            if out['esoh_series'][sid]['transport_status'] in ('RATE_LIMITED','UNAUTHORIZED','FORBIDDEN'): break
+            if out['esoh_series'][sid]['transport_status'] in ('RATE_LIMITED','UNAUTHORIZED','FORBIDDEN','AUTH_CHALLENGE_BLOCKED'): break
         out['dom']=request(transport,DOM,'/AWS/OpenData/CyDoM.xml',dom_snapshot)
     else:
         out['metar']=request(transport,AWC,'/api/site/metar?ids=UMKK&format=json&hours=24',lambda b:metar(b,window))
@@ -315,13 +460,17 @@ def key_probe(transport,env):
     return {'key_status':'KEY_VALIDITY_UNCONFIRMED','gateway_response':r,'requests_attempted':transport.calls}
 
 def main(argv=None):
-    p=argparse.ArgumentParser(); p.add_argument('--mode',choices=('offline','public','key','key-preflight','ghcnh-local'),default='offline'); p.add_argument('--region',choices=('cyprus','kld'),default='cyprus'); p.add_argument('--start');p.add_argument('--end'); p.add_argument('--ack',action='store_true'); p.add_argument('--archive'); p.add_argument('--mapping'); a=p.parse_args(argv)
+    p=argparse.ArgumentParser(); p.add_argument('--mode',choices=('offline','public','key','key-preflight','ghcnh-local'),default='offline'); p.add_argument('--region',choices=('cyprus','kld'),default='cyprus'); p.add_argument('--start');p.add_argument('--end'); p.add_argument('--ack',action='store_true'); p.add_argument('--archive'); p.add_argument('--mapping'); p.add_argument('--evidence-dir'); a=p.parse_args(argv)
+    if a.evidence_dir is not None and (a.mode!='public' or a.region!='cyprus'):
+        print(json.dumps({'status':'EVIDENCE_MODE_BLOCKED','requests_attempted':0})); return 2
     if a.mode=='offline': print(json.dumps({'status':'OFFLINE_NO_NETWORK','requests_attempted':0})); return 0
     if a.mode=='key-preflight':
         ready=bool(REVIEWED_GATEWAY_PATH)
         print(json.dumps({'status':'ROUTE_READY' if ready else 'GATEWAY_ROUTE_NOT_REVIEWED','requests_attempted':0})); return 0 if ready else 2
     if not a.ack or (a.mode=='key' and a.region!='cyprus'):
         print(json.dumps({'status':'EXECUTION_BLOCKED','requests_attempted':0})); return 2
+    if a.mode=='public' and a.region=='cyprus' and not a.evidence_dir:
+        print(json.dumps({'status':'EVIDENCE_DIRECTORY_REQUIRED','requests_attempted':0})); return 2
     try:
         if a.mode=='key': result=key_probe(Transport(),os.environ)
         elif a.mode=='ghcnh-local':
@@ -331,7 +480,14 @@ def main(argv=None):
             with open(a.mapping,'rb') as f: mapping=decode(f.read(65537))
             result=ghcnh_local(body,mapping,w); result['requests_attempted']=0
         else:
-            w=Window(timestamp(a.start),timestamp(a.end),dt.datetime.now(UTC)); result=public_probe(a.region,w,Transport())
+            w=Window(timestamp(a.start),timestamp(a.end),dt.datetime.now(UTC))
+            if a.region=='cyprus':
+                evidence=EvidenceStore(a.evidence_dir,w)
+                result=public_probe(a.region,w,Transport(evidence=evidence))
+                evidence.write_json('result.json',result)
+                print(json.dumps({'status':'PUBLIC_EVIDENCE_COLLECTED', 'requests_attempted':result['requests_attempted'],
+                                  'publication_eligible':False, 'key_status':'KEY_NOT_USED'})); return 0
+            result=public_probe(a.region,w,Transport())
         print(json.dumps(result,allow_nan=False,sort_keys=True));return 0
     except Exception:
         print(json.dumps({'status':'FAILED_CLOSED','publication_eligible':False}));return 2
