@@ -130,6 +130,7 @@ jobs:
           python tools/test_format_v2_morning_cy.py
           python tools/test_sup_safety_cy.py
           python tools/test_cyprus_weather_safety_r1.py
+          python tools/test_cyprus_hazard_score_r1.py
           python tools/test_cyprus_official_atom_envelope.py
           python tools/test_cyprus_official_cap_offline.py
           python tools/test_cyprus_authority_geography_contract_r8c2a.py
