@@ -1,0 +1,61 @@
+# DRAFT ONLY. Not installed or authorized for dispatch.
+name: Night Minimum source capability probe (diagnostic)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [offline, public, key]
+        default: offline
+      expected_sha:
+        description: Separately authorized exact checked-out commit SHA (public/key modes)
+        type: string
+        required: false
+      window_start:
+        description: Explicit diagnostic window start (ISO 8601, offset required)
+        type: string
+        required: false
+      window_end:
+        description: Explicit diagnostic window end (ISO 8601, offset required)
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: night-minimum-source-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'maximovavs/vaybometer-bot' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Exact commit guard
+        if: inputs.mode != 'offline'
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          test "$EXPECTED_SHA" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Offline mock tests
+        run: python3 tools/night_minimum_probe/run_offline_tests.py
+      - name: Offline plan
+        if: inputs.mode == 'offline'
+        run: python3 tools/night_minimum_probe/probe.py
+      - name: Public capability (separate authorization required)
+        if: inputs.mode == 'public'
+        env:
+          WINDOW_START: ${{ inputs.window_start }}
+          WINDOW_END: ${{ inputs.window_end }}
+        run: python3 tools/night_minimum_probe/probe.py --mode public --region cyprus --ack --start="$WINDOW_START" --end="$WINDOW_END"
+      - name: Key route preflight (no secret in environment)
+        if: inputs.mode == 'key'
+        run: python3 tools/night_minimum_probe/probe.py --mode key-preflight
+      - name: Key capability (route review and separate authorization required)
+        if: inputs.mode == 'key'
+        env:
+          METEOGATE_API_KEY: ${{ secrets.METEOGATE_API_KEY }}
+        run: python3 tools/night_minimum_probe/probe.py --mode key --region cyprus --ack
