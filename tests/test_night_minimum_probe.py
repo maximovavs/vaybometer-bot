@@ -1,4 +1,6 @@
 import datetime as dt
+import hashlib
+import tempfile
 import importlib.util
 import io
 import json
@@ -136,5 +138,210 @@ class Tests(unittest.TestCase):
     def test_transport_sanitizes_errors(self):
         with patch.object(p.http.client,'HTTPSConnection',side_effect=OSError('SECRET')):
             with self.assertRaisesRegex(p.ProbeError,'^TRANSPORT_ERROR$'):p.Transport().get(p.ESOH,p.BASE)
+
+class EvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.evidence = p.EvidenceStore(self.root / 'capture', W)
+        self.t = p.Transport(evidence=self.evidence)
+
+    def reply(self, status, body=b'', headers=None):
+        conn = MagicMock()
+        response = conn.getresponse.return_value.__enter__.return_value
+        response.status = status
+        response.read.return_value = body
+        headers = headers or {}
+        response.getheader.side_effect = lambda name, default=None: headers.get(name, default)
+        return conn, response
+
+    def record(self, number=1):
+        return json.loads((self.evidence.directory / f'request-{number:02d}.json').read_text())
+
+    def assert_no_bodies(self):
+        self.assertEqual(list(self.evidence.directory.glob('*.body')), [])
+
+    def test_exact_200_body_and_provenance(self):
+        raw = b'{"id":"observations","note":"untrusted"}\n'
+        c, r = self.reply(200, raw, {'Content-Type':'application/json; charset=utf-8', 'Set-Cookie':'DO_NOT_STORE'})
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c) as ctor:
+            out = p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(out['http_status'],200)
+        rec = self.record()
+        self.assertEqual(rec['url'],'https://'+p.ESOH+p.BASE)
+        self.assertEqual(rec['method'],'GET')
+        self.assertEqual(rec['body_sha256'],hashlib.sha256(raw).hexdigest())
+        self.assertEqual(rec['body_bytes'],len(raw))
+        self.assertEqual((self.evidence.directory/rec['body_file']).read_bytes(),raw)
+        self.assertEqual(rec['content_type'],'application/json')
+        self.assertEqual(rec['capture_status'],'FULL_HTTP_ENTITY_BYTES')
+        self.assertLessEqual(rec['attempt_started_at_utc'],rec['request_call_started_at_utc'])
+        self.assertLessEqual(rec['request_call_started_at_utc'],rec['response_headers_at_utc'])
+        self.assertNotIn('DO_NOT_STORE',str(rec))
+        self.assertNotIn('apikey',c.request.call_args.kwargs['headers'])
+        ctor.assert_called_once(); c.request.assert_called_once(); r.read.assert_called_once_with(p.MAX_BODY+1)
+
+    def test_404_is_retained_not_parsed(self):
+        raw=b'{"error":"fixture missing series"}'
+        path=p.BASE+'/locations/0-826-0-289?'+p.u.urlencode({'parameter-name':'air_temperature:*:*:*','level':'1.5/2.0','datetime':START+'/'+END})
+        c,r=self.reply(404,raw,{'Content-Type':'application/problem+json'})
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c):
+            out=p.request(self.t,p.ESOH,path,lambda _:self.fail('error body parsed'))
+        self.assertEqual(out['transport_status'],'HTTP_ERROR')
+        rec=self.record();self.assertEqual(rec['url'],'https://'+p.ESOH+path)
+        self.assertEqual(rec['http_status'],404)
+        self.assertEqual((self.evidence.directory/rec['body_file']).read_bytes(),raw)
+        self.assertEqual(rec['body_sha256'],hashlib.sha256(raw).hexdigest())
+        self.assertNotIn('fixture missing series',str(out))
+
+    def test_redirect_auth_rate_limit_never_read(self):
+        for i,status in enumerate((302,401,403,407,429),1):
+            c,r=self.reply(status,b'UNTRUSTED',{'Location':'https://example.invalid/SECRET','WWW-Authenticate':'secret'})
+            with patch.object(p.http.client,'HTTPSConnection',return_value=c):
+                self.assertEqual(self.t.get(p.ESOH,p.BASE),(status,b''))
+            r.read.assert_not_called();c.request.assert_called_once()
+            rec=self.record(i);self.assertEqual(rec['http_status'],status);self.assertIsNone(rec['body_sha256'])
+            self.assertNotIn('SECRET',str(rec))
+        self.assert_no_bodies()
+
+    def test_auth_challenge_on_200_blocked(self):
+        c,r=self.reply(200,b'UNTRUSTED',{'WWW-Authenticate':'fixture'})
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c):
+            out=p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(out['transport_status'],'AUTH_CHALLENGE_BLOCKED')
+        self.assertEqual(self.record()['capture_status'],'AUTH_CHALLENGE_NOT_CAPTURED')
+        r.read.assert_not_called();self.assert_no_bodies()
+
+    def test_oversize_not_retained(self):
+        c,r=self.reply(200,b'1234')
+        with patch.object(p,'MAX_BODY',3),patch.object(p.http.client,'HTTPSConnection',return_value=c):
+            out=p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(out['transport_status'],'BODY_LIMIT');r.read.assert_called_once_with(4)
+        self.assertEqual(self.record()['http_status'],200);self.assertEqual(self.record()['capture_status'],'BODY_LIMIT')
+        self.assert_no_bodies()
+
+    def test_declared_oversize_not_read(self):
+        c,r=self.reply(200,b'fixture');r.length=p.MAX_BODY+1
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c):
+            out=p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(out['transport_status'],'BODY_LIMIT');r.read.assert_not_called();self.assert_no_bodies()
+
+    def test_short_eof_not_complete_evidence(self):
+        c,r=self.reply(200,b'123');r.length=4
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c):
+            out=p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(out['transport_status'],'INCOMPLETE_BODY')
+        self.assertEqual(self.record()['declared_content_length'],4);self.assert_no_bodies()
+
+    def test_exact_content_length_is_accepted(self):
+        c,r=self.reply(200,b'123');r.length=3
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c):
+            self.assertEqual(self.t.get(p.ESOH,p.BASE),(200,b'123'))
+        self.assertEqual(self.record()['capture_status'],'FULL_HTTP_ENTITY_BYTES')
+        self.assertEqual(self.record()['declared_content_length'],3)
+
+    def test_real_httpresponse_short_eof(self):
+        fake_socket=MagicMock();fake_socket.makefile.return_value=io.BytesIO(b'HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabc')
+        response=p.http.client.HTTPResponse(fake_socket);response.begin()
+        conn=MagicMock();conn.getresponse.return_value=response
+        with patch.object(p.http.client,'HTTPSConnection',return_value=conn):
+            out=p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(out['transport_status'],'INCOMPLETE_BODY');self.assert_no_bodies()
+
+    def test_real_httpresponse_chunked_entity(self):
+        fake_socket=MagicMock();fake_socket.makefile.return_value=io.BytesIO(b'HTTP/1.1 404 Not Found\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n')
+        response=p.http.client.HTTPResponse(fake_socket);response.begin()
+        conn=MagicMock();conn.getresponse.return_value=response
+        with patch.object(p.http.client,'HTTPSConnection',return_value=conn):
+            self.assertEqual(self.t.get(p.ESOH,p.BASE),(404,b''))
+        rec=self.record();self.assertEqual((self.evidence.directory/rec['body_file']).read_bytes(),b'abcde')
+        self.assertEqual(rec['body_sha256'],hashlib.sha256(b'abcde').hexdigest());self.assertIsNone(rec['declared_content_length'])
+
+    def test_encoded_body_not_retained(self):
+        c,r=self.reply(404,b'xyz',{'Content-Encoding':'gzip'})
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c):
+            out=p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(out['transport_status'],'ENCODING_UNSUPPORTED');r.read.assert_not_called()
+        self.assertEqual(self.record()['content_encoding'],'UNSUPPORTED');self.assert_no_bodies()
+
+    def test_timeout_preserves_attempt_not_response(self):
+        with patch.object(p.http.client,'HTTPSConnection',side_effect=TimeoutError('SECRET')):
+            out=p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(out['transport_status'],'TIMEOUT')
+        rec=self.record();self.assertIsNone(rec['http_status']);self.assertIsNone(rec['request_call_started_at_utc'])
+        self.assertEqual(rec['transport_status'],'TIMEOUT');self.assertNotIn('SECRET',str(rec));self.assert_no_bodies()
+
+    def test_body_read_failure_preserves_headers(self):
+        c,r=self.reply(200);r.read.side_effect=p.http.client.IncompleteRead(b'untrusted')
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c):
+            out=p.request(self.t,p.DOM,'/AWS/OpenData/CyDoM.xml',p.dom_snapshot)
+        self.assertEqual(out['transport_status'],'TRANSPORT_ERROR');self.assertEqual(self.record()['http_status'],200)
+        self.assert_no_bodies()
+
+    def test_capture_blocks_other_targets_and_keys(self):
+        cases=[(p.GATEWAY,p.BASE,None),(p.AWC,p.BASE,None),(p.ESOH,p.BASE+'?apikey=fixture',None),
+               (p.ESOH,p.BASE+'/locations/../bad',None),(p.DOM,'/other',None),(p.ESOH,p.BASE,'fixture')]
+        with patch.object(p.http.client,'HTTPSConnection',side_effect=AssertionError),patch.object(p,'REVIEWED_GATEWAY_PATH',p.BASE):
+            cases.append((p.GATEWAY,p.BASE,'fixture'))
+            for host,path,key in cases:
+                with self.subTest(host=host,path=path),self.assertRaises(p.ProbeError):self.t.get(host,path,key=key)
+        self.assertEqual(self.t.calls,0);self.assert_no_bodies();self.assertEqual(list(self.evidence.directory.glob('request-*.json')),[])
+
+    def test_capture_limit_five(self):
+        self.t.calls=5
+        with patch.object(p.http.client,'HTTPSConnection',side_effect=AssertionError):
+            with self.assertRaisesRegex(p.ProbeError,'^BUDGET_EXHAUSTED$'):self.t.get(p.ESOH,p.BASE)
+        self.assertEqual(self.t.calls,5)
+
+    def test_capture_directory_not_reused(self):
+        with self.assertRaises(FileExistsError):p.EvidenceStore(self.evidence.directory,W)
+
+    def test_io_failure_not_provider_error(self):
+        c,r=self.reply(200,b'fixture')
+        with patch.object(p.http.client,'HTTPSConnection',return_value=c),patch.object(self.evidence,'body',side_effect=OSError('fixture')):
+            with self.assertRaises(OSError):p.request(self.t,p.ESOH,p.BASE,p.metadata)
+        self.assertEqual(self.t.calls,1);self.assert_no_bodies()
+
+    def test_cli_capture_other_modes_blocked(self):
+        for mode,region in [('offline','cyprus'),('key','cyprus'),('key-preflight','cyprus'),('public','kld'),('ghcnh-local','kld')]:
+            with patch.object(p,'Transport',side_effect=AssertionError),redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(p.main(['--mode',mode,'--region',region,'--ack','--evidence-dir',str(self.root/'blocked')]),2)
+                self.assertIn('EVIDENCE_MODE_BLOCKED',out.getvalue())
+        self.assertFalse((self.root/'blocked').exists())
+
+    def test_cli_cyprus_public_without_evidence_blocked(self):
+        with patch.object(p,'Transport',side_effect=AssertionError),redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(p.main(['--mode','public','--ack']),2)
+            self.assertIn('EVIDENCE_DIRECTORY_REQUIRED',out.getvalue())
+
+    def test_cli_full_r1_failure_replay_no_provider_content_in_stdout(self):
+        # Synthetic fixtures reproducing statuses, not recovered real response bytes.
+        replies=[self.reply(200,j({'id':'observations','parameter_names':{'air_temperature:fixture':{}}})),
+                 self.reply(200,j({'type':'FeatureCollection','features':[{'id':'0-826-0-289','geometry':{'type':'Point','coordinates':[32.9831,34.583]},'properties':{'name':'coastal'}}]})),
+                 self.reply(404,b'UNTRUSTED_404'),self.reply(200,b'<root>UNTRUSTED_DOM</root>')]
+        outdir=self.root/'replay';now=dt.datetime.now(p.UTC)
+        with patch.object(p.http.client,'HTTPSConnection',side_effect=[c for c,r in replies]) as ctor,redirect_stdout(io.StringIO()) as out:
+            code=p.main(['--mode','public','--ack','--start',p.iso(now-dt.timedelta(hours=2)),
+                         '--end',p.iso(now+dt.timedelta(hours=7)),'--evidence-dir',str(outdir)])
+        self.assertEqual(code,0);self.assertEqual(ctor.call_count,4)
+        summary=json.loads(out.getvalue());self.assertEqual(summary['requests_attempted'],4);self.assertFalse(summary['publication_eligible'])
+        self.assertNotIn('UNTRUSTED',out.getvalue());self.assertNotIn('0-826-0-289',out.getvalue())
+        result=json.loads((outdir/'result.json').read_text());self.assertFalse(result['window']['window_complete'])
+        self.assertEqual(result['esoh_series']['0-826-0-289']['http_status'],404)
+        self.assertEqual(result['dom']['data']['schema_status'],'SCHEMA_UNRECOGNIZED');self.assertIsNone(result['dom']['data']['night_minimum_c'])
+        for i in range(1,5):
+            rec=json.loads((outdir/f'request-{i:02d}.json').read_text())
+            self.assertEqual(rec['body_sha256'],hashlib.sha256((outdir/rec['body_file']).read_bytes()).hexdigest())
+
+    def test_workflow_public_artifact_scope(self):
+        wf=(pathlib.Path(__file__).resolve().parents[1]/'.github/workflows/night_minimum_source_probe.yml').read_text()
+        self.assertIn('id: public_probe',wf);self.assertIn('--evidence-dir="${RUNNER_TEMP}/night-minimum-public-evidence"',wf)
+        self.assertIn("inputs.mode == 'public' && steps.public_probe.outcome == 'success'",wf)
+        self.assertIn('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02',wf)
+        self.assertIn('night-minimum-public-evidence/*.json',wf);self.assertIn('night-minimum-public-evidence/*.body',wf)
+        self.assertIn('retention-days: 3',wf);self.assertIn('if-no-files-found: error',wf)
+        self.assertEqual(wf.count('secrets.METEOGATE_API_KEY'),1)
+        self.assertIn('python-version: "3.11"',wf);self.assertIn('contents: read',wf)
 
 if __name__=='__main__':unittest.main()

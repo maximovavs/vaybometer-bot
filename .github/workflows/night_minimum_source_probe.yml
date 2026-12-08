@@ -1,4 +1,4 @@
-# DRAFT ONLY. Not installed or authorized for dispatch.
+# Manual diagnostic only. Public/key dispatch requires separate authorization.
 name: Night Minimum source capability probe (diagnostic)
 on:
   workflow_dispatch:
@@ -52,11 +52,23 @@ jobs:
         if: inputs.mode == 'offline'
         run: python3 tools/night_minimum_probe/probe.py
       - name: Public capability (separate authorization required)
+        id: public_probe
         if: inputs.mode == 'public'
         env:
           WINDOW_START: ${{ inputs.window_start }}
           WINDOW_END: ${{ inputs.window_end }}
-        run: python3 tools/night_minimum_probe/probe.py --mode public --region cyprus --ack --start="$WINDOW_START" --end="$WINDOW_END"
+        run: python3 tools/night_minimum_probe/probe.py --mode public --region cyprus --ack --start="$WINDOW_START" --end="$WINDOW_END" --evidence-dir="${RUNNER_TEMP}/night-minimum-public-evidence"
+      - name: Upload bounded public diagnostic evidence (untrusted data)
+        if: inputs.mode == 'public' && steps.public_probe.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: night-minimum-public-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/night-minimum-public-evidence/*.json
+            ${{ runner.temp }}/night-minimum-public-evidence/*.body
+          if-no-files-found: error
+          retention-days: 3
+          include-hidden-files: false
       - name: Key route preflight (no secret in environment)
         if: inputs.mode == 'key'
         run: python3 tools/night_minimum_probe/probe.py --mode key-preflight
