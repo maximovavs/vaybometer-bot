@@ -3073,8 +3073,180 @@ def provider_semantic_qa_malformed_transport_never_retries() -> None:
         assert fake.models == ["gemini-3.7-flash"]
 
 
+def curated_rotation_respects_weather_pool_and_same_slot() -> None:
+    from curated_fallback_cy import select_asset
+
+    target = "2026-12-07"
+    clear = types.SimpleNamespace(primary_weather="clear")
+    kwargs = {"target_date": target, "post_type": "morning"}
+    scenario, baseline, pool = select_asset(clear, **kwargs)
+    assert scenario == "clear" and len(pool) == 2
+    alternative = next(asset for asset in pool if asset != baseline)
+
+    def record(asset, day="2026-12-06", mode="morning", scene="local_informative_cover"):
+        return {"date": day, "post_type": mode, "selected_scene": scene, "curated_asset_id": asset}
+
+    assert select_asset(clear, curated_history=[record(baseline)], **kwargs)[1] == alternative
+    assert select_asset(clear, curated_history=[record(baseline, scene="provider")], **kwargs)[1] == baseline
+    assert select_asset(clear, curated_history=[record(alternative, target), record(baseline)], **kwargs)[1] == alternative
+    assert select_asset(clear, curated_history=[record(None, target), record(baseline)], **kwargs)[1] == baseline
+    assert select_asset(clear, curated_history=[record("cy_rain_01", target)], **kwargs)[1] == baseline
+    overcast = types.SimpleNamespace(primary_weather="overcast")
+    _, _, clouds = select_asset(overcast, **kwargs)
+    assert len(clouds) == 3
+    history = [record(clouds[0], "2026-12-03"), record(clouds[1], "2026-12-04")]
+    assert select_asset(overcast, curated_history=history, **kwargs)[1] == clouds[2]
+    history.append(record(clouds[2], "2026-12-05"))
+    assert select_asset(overcast, curated_history=history, **kwargs)[1] == clouds[0]
+    rain = types.SimpleNamespace(actual_precipitation=True, primary_weather="clear")
+    assert select_asset(rain, curated_history=history, **kwargs) == ("rain", "cy_rain_01", ("cy_rain_01",))
+    try:
+        select_asset(types.SimpleNamespace(primary_weather="unknown"), curated_history=history, **kwargs)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("history must not authorize unknown-weather fallback")
+
+
+def curated_rotation_persists_identity_and_keeps_same_slot_bytes() -> None:
+    from curated_fallback_cy import select_asset
+
+    target = dt.date(2026, 7, 15)
+    ctx = types.SimpleNamespace(primary_weather="clear")
+    _, baseline, _ = select_asset(ctx, target_date=target.isoformat(), post_type="morning")
+    # Choose a later slot whose old stateless hash would repeat this background.
+    next_date = next(
+        day.isoformat()
+        for day in (target + dt.timedelta(days=i) for i in range(1, 31))
+        if select_asset(ctx, target_date=day.isoformat(), post_type="morning")[1] == baseline
+    )
+    with tempfile.TemporaryDirectory() as tmp_name:
+        tmp = Path(tmp_name)
+        history_path = tmp / "history.json"
+
+        def render(name, day, history=()):
+            return render_local_informative_cover(
+                CLEAR_AIR_MESSAGE, target_date=day, post_type="morning",
+                output_path=tmp / name, minimum_bytes=12000, curated_history=history,
+            )
+
+        first = render("first.png", target.isoformat())
+        meta = first["metadata"]
+        assert meta["curated_scenario"] == "clear" and meta["curated_asset_id"] == baseline
+        recorded = cyprus_visual_dedup.record_cyprus_visual_publication(
+            date_value=target.isoformat(), post_type="morning", image_path=first["path"],
+            selected_scene="local_informative_cover", prompt_version=meta["renderer_version"],
+            cache_key=meta["cache_key"], style_name="local_informative_cover",
+            history_path=history_path, curated_asset_id=meta["curated_asset_id"],
+        )
+        history = cyprus_visual_dedup.load_cyprus_visual_reference_history([history_path])
+        assert recorded["curated_asset_id"] == history[0]["curated_asset_id"] == baseline
+        replay = render("replay.png", target.isoformat(), history)
+        assert _sha256(Path(first["path"])) == _sha256(Path(replay["path"]))
+        rotated = render("rotated.png", next_date, history)
+        assert rotated["metadata"]["curated_pool"] == meta["curated_pool"]
+        assert rotated["metadata"]["curated_asset_id"] != baseline
+        assert rotated["metadata"]["cache_key"] != meta["cache_key"]
+        with Image.open(rotated["path"]) as image:
+            assert image.size == (1080, 1350)
+            assert image.info["curated_asset_id"] == rotated["metadata"]["curated_asset_id"]
+
+
+def curated_rotation_is_wired_to_publication_history() -> None:
+    from unittest.mock import patch
+
+    with tempfile.TemporaryDirectory() as tmp_name:
+        with patch.object(
+            cyprus_image_recovery, "render_local_informative_cover",
+            wraps=cyprus_image_recovery.render_local_informative_cover,
+        ) as renderer:
+            outcome = _run_stage_failure_case(Path(tmp_name), force_provider_failure=True)
+        assert renderer.call_args.kwargs["curated_history"] == []
+    assert outcome["result"]["result"] == "sent"
+    assert outcome["receipt"]["history_recorded"] is True
+    assert outcome["history_entries"][-1]["curated_asset_id"] == "cy_windy_sea_01"
+    ack = dt.datetime.fromisoformat(outcome["history_entries"][-1]["published_at_utc"])
+    assert ack.utcoffset() == dt.timedelta(0)
+
+
+def curated_rotation_retains_later_forecast_on_delayed_recovery() -> None:
+    from curated_fallback_cy import select_asset
+
+    ctx = types.SimpleNamespace(primary_weather="overcast")
+    with tempfile.TemporaryDirectory() as tmp_name:
+        tmp = Path(tmp_name)
+        history_path = tmp / "history.json"
+        image_path = tmp / "fixture.png"
+        Image.new("RGB", (64, 64), "navy").save(image_path)
+        cyprus_visual_dedup.save_cyprus_visual_history([
+            {"date": "2026-10-01", "post_type": "morning", "sha256": "old"},
+            {"date": "2026-12-05", "post_type": "morning", "sha256": "legacy"},
+        ], history_path)
+        slots = (
+            ("2026-12-06", "morning", "2026-12-06T03:10:00+00:00"),
+            ("2026-12-08", "evening", "2026-12-07T12:10:00+00:00"),
+            ("2026-12-07", "morning", "2026-12-07T12:20:00+00:00"),
+        )
+        chosen = []
+        for day, mode, ack in slots:
+            history = cyprus_visual_dedup.load_cyprus_visual_reference_history([history_path])
+            _, asset, _ = select_asset(ctx, target_date=day, post_type=mode, curated_history=history)
+            chosen.append(asset)
+            cyprus_visual_dedup.record_cyprus_visual_publication(
+                date_value=day, post_type=mode, image_path=image_path,
+                selected_scene="local_informative_cover", prompt_version="fixture",
+                cache_key=f"{day}-{mode}", style_name="local_informative_cover",
+                history_path=history_path, curated_asset_id=asset, published_at_utc=ack,
+            )
+        history = cyprus_visual_dedup.load_cyprus_visual_reference_history([history_path])
+        assert len(set(chosen)) == 3
+        assert [e["date"] for e in history] == ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"]
+        assert history[-1]["curated_asset_id"] == chosen[1]
+        assert history[-1]["published_at_utc"] == slots[1][2]
+        assert not cyprus_visual_dedup._within_days(history[-1], dt.date(2026, 12, 7), 14)
+        assert not cyprus_visual_dedup._within_days(history[-1], dt.date(2026, 12, 7), 30)
+        assert select_asset(ctx, target_date="2026-12-08", post_type="morning", curated_history=history)[1] == chosen[0]
+
+
+def curated_rotation_uses_ack_order_without_reordering_dedup_history() -> None:
+    from curated_fallback_cy import select_asset
+
+    ctx = types.SimpleNamespace(primary_weather="clear")
+    day = "2026-12-08"
+    _, baseline, pool = select_asset(ctx, target_date=day, post_type="morning")
+    a, b = pool
+
+    def row(asset, date_value, mode, ack, digest):
+        return {"date": date_value, "post_type": mode, "selected_scene": "local_informative_cover",
+                "curated_asset_id": asset, "published_at_utc": ack, "sha256": digest}
+
+    evening = row(a, day, "evening", "2026-12-07T14:10:00.100000+02:00", "a")
+    recovery = row(b, "2026-12-07", "morning", "2026-12-07T12:10:00.200000Z", "b")
+    legacy = row(a, "2026-12-09", "evening", "bad timestamp", "legacy")
+    with tempfile.TemporaryDirectory() as tmp_name:
+        history_path = Path(tmp_name) / "history.json"
+        cyprus_visual_dedup.save_cyprus_visual_history([evening, recovery, legacy], history_path)
+        history = cyprus_visual_dedup.load_cyprus_visual_reference_history([history_path])
+    assert [entry["sha256"] for entry in history] == ["b", "a", "legacy"]
+    assert select_asset(ctx, target_date=day, post_type="morning", curated_history=history)[1] == a
+    # Same-slot identity takes priority over LRU, even if list order is reversed.
+    assert select_asset(ctx, target_date=day, post_type="evening", curated_history=history)[1] == a
+    newer_same_slot = row(b, day, "evening", "2026-12-07T12:11:00Z", "new")
+    assert select_asset(ctx, target_date=day, post_type="evening", curated_history=[newer_same_slot, evening])[1] == b
+    # Missing and naive timestamps are legacy: preserve supplied order and old hash behavior.
+    missing = {key: value for key, value in evening.items() if key != "published_at_utc"}
+    naive = dict(recovery, published_at_utc="2026-12-07T12:10:00")
+    assert select_asset(ctx, target_date=day, post_type="morning", curated_history=[missing, naive])[1] == a
+    assert select_asset(ctx, target_date=day, post_type="morning")[1] == baseline
+
+
 def main() -> None:
     checks = (
+        curated_rotation_retains_later_forecast_on_delayed_recovery,
+        curated_rotation_uses_ack_order_without_reordering_dedup_history,
+        curated_rotation_respects_weather_pool_and_same_slot,
+        curated_rotation_persists_identity_and_keeps_same_slot_bytes,
+        curated_rotation_is_wired_to_publication_history,
         provider_semantic_qa_structured_request_contract,
         provider_semantic_qa_incomplete_response_fails_closed,
         provider_semantic_qa_malformed_transport_never_retries,

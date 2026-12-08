@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import logging
@@ -579,6 +579,8 @@ def record_cyprus_visual_publication(
     composition: str | None = None,
     visual_archetype: str | None = None,
     history_path: str | Path = CYPRUS_VISUAL_HISTORY_PATH,
+    curated_asset_id: str | None = None,
+    published_at_utc: str | None = None,
 ) -> dict[str, Any]:
     current = _parse_date(date_value) or _today()
     # Reload immediately before recording so concurrent morning/evening runs keep
@@ -586,7 +588,11 @@ def record_cyprus_visual_publication(
     entries = [
         entry
         for entry in load_cyprus_visual_history(history_path)
+        # Storage retention is not a dedup eligibility window. An already
+        # published evening forecast can target a later date than a delayed
+        # morning recovery. Keep it; leave _within_days and all gates unchanged.
         if _within_days(entry, current, 45)
+        or (_parse_date(entry.get("date")) or current) > current
     ]
     entry = {
         "date": date_value,
@@ -604,6 +610,9 @@ def record_cyprus_visual_publication(
         "style_name": style_name,
         "path": str(Path(image_path)),
     }
+    if selected_scene == "local_informative_cover" and isinstance(curated_asset_id, str) and curated_asset_id:
+        entry["curated_asset_id"] = curated_asset_id
+        entry["published_at_utc"] = published_at_utc or datetime.now(timezone.utc).isoformat()
     dedup_key = (entry["date"], entry["post_type"], entry["sha256"])
     merged: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()

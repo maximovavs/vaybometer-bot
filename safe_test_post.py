@@ -3207,6 +3207,7 @@ async def _build_safe_test_image(
                         minimum_bytes=minimum,
                         visual_context=canonical_visual_context,
                         visibility_metadata=visibility_metadata,
+                        curated_history=restored_history,
                     )
                 except Exception as exc:
                     attempts.append(
@@ -3541,6 +3542,7 @@ async def _build_safe_test_image(
             if not photo_delivery.valid_message_id(message_id):
                 raise photo_delivery.PhotoDeliveryUnknown("photo send returned no valid message_id")
             sent_message_ids.append(message_id)
+            published_at_utc = dt.datetime.now(dt.timezone.utc).isoformat()
 
             receipt_path: Path | None = None
             authoritative_receipt: dict[str, object] | None = None
@@ -3587,6 +3589,10 @@ async def _build_safe_test_image(
                 composition=metadata.get("composition"),
                 visual_archetype=metadata.get("visual_archetype"),
                 history_path=write_history_path,
+                curated_asset_id=(
+                    metadata.get("curated_asset_id") if selected_backend == "local_informative_cover" else None
+                ),
+                published_at_utc=published_at_utc,
             )
             after_history_count = len(load_cyprus_visual_history(write_history_path))
             lifecycle_stage = "orchestration"
