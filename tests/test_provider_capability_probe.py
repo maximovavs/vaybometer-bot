@@ -219,6 +219,76 @@ class MetadataTests(unittest.TestCase):
         result, _ = self.report(f, providers=("gemini",))
         self.assertEqual(result["requests"]["gemini_catalog"]["status"], "INVALID_SCHEMA")
 
+    def test_gemini_prefixed_catalog_recognizes_exact_defaults(self):
+        ids = ["models/" + p.PRIMARY_QA_MODEL, "models/" + p.FALLBACK_QA_MODEL, "models/" + LEAK]
+        result, t = self.report({"gemini_catalog": response({"data": [{"id": x} for x in ids]})}, providers=("gemini",))
+        row = result["providers"]["gemini"]
+        self.assertEqual(row["reviewed_ids_listed"], [p.PRIMARY_QA_MODEL, p.FALLBACK_QA_MODEL])
+        self.assertTrue(row["effective_primary_listed"])
+        self.assertTrue(row["effective_fallback_listed"])
+        self.assertEqual(row["other_ids_count"], 1)
+        self.assertEqual(row["catalog_prefixed_ids_count"], 3)
+        self.assertEqual(row["structured_multimodal"], "NOT_TESTED")
+        self.assertEqual(t.calls, [("gemini_catalog", FAKE["GEMINI_API_KEY"])])
+        self.assertEqual(set(result["providers"]), {"gemini"})
+
+    def test_gemini_synthetic_68_ids_with_replacements_not_legacy_aliases(self):
+        # Synthetic reproduction of the R1 count, NOT the original provider payload.
+        ids = ["models/gemini-3.8-flash", "models/gemini-3.5-flash-lite"]
+        ids += [f"models/{LEAK}-{i}" for i in range(66)]
+        result, _ = self.report({"gemini_catalog": response({"data": [{"id": x} for x in ids]})}, providers=("gemini",))
+        row = result["providers"]["gemini"]
+        self.assertEqual(set(row["reviewed_ids_listed"]), {"gemini-3.8-flash", "gemini-3.5-flash-lite"})
+        self.assertEqual(row["other_ids_count"], 66)
+        self.assertEqual(row["catalog_prefixed_ids_count"], 68)
+        self.assertFalse(row["effective_primary_listed"])
+        self.assertFalse(row["effective_fallback_listed"])
+        self.assertEqual(row["semantic_accuracy"], "NOT_TESTED")
+
+    def test_gemini_mixed_prefixes_and_no_fuzzy_identity(self):
+        ids = [p.PRIMARY_QA_MODEL, "models/" + p.FALLBACK_QA_MODEL,
+               "google/" + p.PRIMARY_QA_MODEL, "Models/" + p.PRIMARY_QA_MODEL,
+               "models/" + p.PRIMARY_QA_MODEL + "-preview", "models/" + p.PRIMARY_QA_MODEL.upper()]
+        result, _ = self.report({"gemini_catalog": response({"data": [{"id": x} for x in ids]})}, providers=("gemini",))
+        row = result["providers"]["gemini"]
+        self.assertEqual(row["reviewed_ids_listed"], [p.PRIMARY_QA_MODEL, p.FALLBACK_QA_MODEL])
+        self.assertEqual(row["catalog_prefixed_ids_count"], 3)
+        self.assertEqual(row["other_ids_count"], 4)
+
+    def test_gemini_canonical_collision_invalid(self):
+        for ids in ([p.PRIMARY_QA_MODEL, "models/" + p.PRIMARY_QA_MODEL],
+                    [LEAK, "models/" + LEAK]):
+            with self.subTest(ids=ids):
+                result, _ = self.report({"gemini_catalog": response({"data": [{"id": x} for x in ids]})}, providers=("gemini",))
+                self.assertEqual(result["requests"]["gemini_catalog"]["status"], "INVALID_SCHEMA")
+                self.assertNotIn("reviewed_ids_listed", result["providers"]["gemini"])
+
+    def test_gemini_empty_nested_or_whitespace_id_rejected(self):
+        for raw in ("", "models/", "models/models/" + p.PRIMARY_QA_MODEL, " " + p.PRIMARY_QA_MODEL, "models/ " + p.PRIMARY_QA_MODEL):
+            with self.subTest(raw=raw):
+                result, _ = self.report({"gemini_catalog": response({"data": [{"id": raw}]})}, providers=("gemini",))
+                self.assertEqual(result["requests"]["gemini_catalog"]["status"], "INVALID_SCHEMA")
+                self.assertNotIn("reviewed_ids_listed", result["providers"]["gemini"])
+
+    def test_gemini_prefixed_override_does_not_enable_default_fallback(self):
+        env = {**FAKE, "CY_PROVIDER_IMAGE_QA_MODEL": "models/" + p.PRIMARY_QA_MODEL}
+        result, _ = self.report(env=env, providers=("gemini",))
+        row = result["providers"]["gemini"]
+        self.assertTrue(row["effective_primary_listed"])
+        self.assertFalse(row["effective_primary_is_default"])
+        self.assertIsNone(row["effective_fallback_listed"])
+
+    def test_gemini_reviewed_candidates_bare_and_prefixed(self):
+        expected = {p.PRIMARY_QA_MODEL, p.FALLBACK_QA_MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite",
+                    "gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"}
+        self.assertEqual(set(p.GEMINI_REVIEWED_IDS), expected)
+        for prefix in ("", "models/"):
+            result, _ = self.report({"gemini_catalog": response({"data": [{"id": prefix + x} for x in sorted(expected)]})}, providers=("gemini",))
+            row = result["providers"]["gemini"]
+            self.assertEqual(set(row["reviewed_ids_listed"]), expected)
+            self.assertEqual(row["other_ids_count"], 0)
+            self.assertEqual(row["catalog_prefixed_ids_count"], len(expected) if prefix else 0)
+
     def test_transport_error_text_never_serialized(self):
         for exc, category in ((TimeoutError(LEAK), "TIMEOUT"), (ssl.SSLError(LEAK), "TLS_ERROR"), (RuntimeError(LEAK), "TRANSPORT_ERROR"), (p.ProbeFailure(LEAK), "TRANSPORT_ERROR"), (p.ProbeFailure([LEAK]), "TRANSPORT_ERROR")):
             result, _ = self.report({"gemini_catalog": exc}, providers=("gemini",))

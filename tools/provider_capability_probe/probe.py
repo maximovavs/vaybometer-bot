@@ -343,15 +343,22 @@ def _gemini(client: BudgetedMetadata, key: str, env: Mapping[str, str]) -> dict:
         if client.results["gemini_catalog"]["status"] == "METADATA_RECEIVED":
             client.results["gemini_catalog"]["status"] = "INVALID_SCHEMA"
         return out
-    ids = {row["id"] for row in rows}
-    if len(ids) != len(rows):
+    # Google OpenAI-compatible catalog IDs may be resource names, e.g.
+    # models/gemini-3.8-flash. Remove only one exact, case-sensitive prefix.
+    # Reject ambiguous duplicates after normalization; never echo raw IDs.
+    raw_ids = [row["id"] for row in rows]
+    ids = {raw.removeprefix("models/") for raw in raw_ids}
+    if (len(ids) != len(rows) or any(not model_id or model_id.startswith("models/")
+                                   or model_id != model_id.strip() for model_id in ids)):
         client.results["gemini_catalog"]["status"] = "INVALID_SCHEMA"
         return out
     out["credential"] = "CATALOG_ACCESS_REPORTED"
     out["reviewed_ids_listed"] = [x for x in GEMINI_REVIEWED_IDS if x in ids]
     out["other_ids_count"] = len(ids.difference(GEMINI_REVIEWED_IDS))
+    out["catalog_prefixed_ids_count"] = sum(raw.startswith("models/") for raw in raw_ids)
     out["effective_primary_is_default"] = primary == PRIMARY_QA_MODEL
-    out["effective_primary_listed"] = primary in ids
+    # Normalize comparison only. Preserve exact production default/fallback selection.
+    out["effective_primary_listed"] = primary.removeprefix("models/") in ids
     out["effective_fallback_listed"] = fallback in ids if fallback else None
     out["catalog_scope"] = "RETURNED_PAGE_ONLY"
     return out
