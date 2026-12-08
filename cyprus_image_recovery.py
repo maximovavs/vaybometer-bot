@@ -933,6 +933,7 @@ def render_local_informative_cover(
     minimum_bytes: int,
     visual_context: Any | None = None,
     visibility_metadata: Mapping[str, Any] | None = None,
+    curated_history: Iterable[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Render a factual curated Cyprus cover after network providers fail."""
 
@@ -977,6 +978,7 @@ def render_local_informative_cover(
         output_path=output_path,
         minimum_bytes=minimum_bytes,
         extra_metadata=extra_metadata,
+        curated_history=curated_history,
     )
 
 def render_local_weather_card(

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 import base64
 import hashlib
 import io
 import json
 from pathlib import Path
 import re
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from PIL import Image, ImageDraw, ImageFont, ImageStat, PngImagePlugin
 
@@ -95,13 +95,56 @@ def scenario_for_context(ctx: Any) -> str:
         return "sunset"
     return "clear"
 
-def select_asset(ctx: Any, *, target_date: str, post_type: str) -> tuple[str, str, tuple[str, ...]]:
+def _curated_publication_order(entry: Mapping[str, Any]) -> tuple[int, datetime]:
+    """Order timestamped ACKs independently of forecast-date dedup history."""
+    stamp = entry.get("published_at_utc")
+    if isinstance(stamp, str):
+        try:
+            parsed = datetime.fromisoformat(stamp)
+            if parsed.tzinfo is not None:
+                return (1, parsed.astimezone(timezone.utc))
+        except (ValueError, OverflowError):
+            pass
+    # Legacy rows have no reliable publication time. Keep their supplied order
+    # before known ACKs; do not infer publication time from the forecast date.
+    return (0, datetime.min.replace(tzinfo=timezone.utc))
+
+
+def select_asset(
+    ctx: Any,
+    *,
+    target_date: str,
+    post_type: str,
+    curated_history: Iterable[Mapping[str, Any]] = (),
+) -> tuple[str, str, tuple[str, ...]]:
     scenario = scenario_for_context(ctx)
     if scenario == "unknown":
         raise ValueError("unknown Cyprus weather has no approved neutral curated asset")
     pool = _SCENARIO_POOLS[scenario]
     seed = hashlib.sha256(f"{target_date}|{post_type}|{scenario}|{CATALOG_VERSION}".encode("utf-8")).digest()
-    asset_id = pool[int.from_bytes(seed[:4], "big") % len(pool)]
+    offset = int.from_bytes(seed[:4], "big") % len(pool)
+    ordered = pool[offset:] + pool[:offset]
+    # The existing hash is the deterministic tie-breaker, including empty or
+    # legacy history. Never use an asset outside the approved weather pool.
+    last_used: dict[str, int] = {}
+    same_slot: Mapping[str, Any] | None = None
+    local_history = sorted(
+        (entry for entry in curated_history
+         if isinstance(entry, Mapping) and entry.get("selected_scene") == "local_informative_cover"),
+        key=_curated_publication_order,
+    )
+    for index, entry in enumerate(local_history):
+        if entry.get("date") == target_date and entry.get("post_type") == post_type:
+            same_slot = entry
+        asset = entry.get("curated_asset_id")
+        if isinstance(asset, str) and asset in pool:
+            last_used[asset] = index
+    if same_slot is not None:
+        # Keep a recovery of the same slot byte-stable when facts are unchanged.
+        # Old history without asset identity retains the original hash choice.
+        asset = same_slot.get("curated_asset_id")
+        return scenario, asset if isinstance(asset, str) and asset in pool else ordered[0], pool
+    asset_id = min(ordered, key=lambda asset: last_used.get(asset, -1))
     return scenario, asset_id, pool
 
 def _font(size: int, *, bold: bool = False) -> ImageFont.FreeTypeFont:
@@ -148,8 +191,11 @@ def render_curated_cover(
     output_path: str | Path,
     minimum_bytes: int,
     extra_metadata: Mapping[str, Any] | None = None,
+    curated_history: Iterable[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
-    scenario, asset_id, pool = select_asset(ctx, target_date=target_date, post_type=post_type)
+    scenario, asset_id, pool = select_asset(
+        ctx, target_date=target_date, post_type=post_type, curated_history=curated_history,
+    )
     atlas = _load_atlas()
     image = atlas.crop(_asset_box(asset_id)).resize(OUTPUT_SIZE, Image.Resampling.LANCZOS)
 
