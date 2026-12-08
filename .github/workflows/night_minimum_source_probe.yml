@@ -40,6 +40,12 @@ jobs:
         run: |
           test "$EXPECTED_SHA" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+      - name: Verify Python runtime
+        run: |
+          python3 -c 'import sys; print("Python runtime:", sys.version.split()[0]); sys.exit(0 if sys.version_info[:2] == (3, 11) else "PYTHON_RUNTIME_MISMATCH: expected 3.11")'
       - name: Offline mock tests
         run: python3 tools/night_minimum_probe/run_offline_tests.py
       - name: Offline plan
