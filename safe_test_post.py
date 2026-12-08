@@ -905,6 +905,10 @@ def _cyprus_evening_score_line(v2_text: str) -> str:
         score -= 0.2; reasons.append("разные зоны острова")
 
     score = max(1.0, min(10.0, score))
+    from cyprus_hazard_score import constrain_evening_score, evening_hazard_facts
+    hazard, _ = evening_hazard_facts(v2_text)
+    if hazard:
+        return constrain_evening_score(f"✨ VayboMeter завтра: {score:.1f}/10", hazard)
     label = _score_label(score)
     if reasons:
         cleaned = _dedupe_score_reasons(reasons[:3])
@@ -3891,7 +3895,7 @@ async def main() -> None:
         image_requested=args.generate_image,
     )
 
-    morning_weather_evidence: dict[str, object] = {}
+    weather_evidence: dict[str, object] = {}
     with _TodayPatch(base_date):
         raw_msg = build_message(
             region_name="Кипр",
@@ -3901,7 +3905,7 @@ async def main() -> None:
             other_cities=OTHER_CITIES_ALL,
             tz=TZ_STR,
             mode=mode,
-            weather_evidence=morning_weather_evidence if mode.startswith("morn") else None,
+            weather_evidence=weather_evidence,
         )
 
     legacy_result = sanitize_post_text(raw_msg)
@@ -3913,7 +3917,7 @@ async def main() -> None:
         v2_raw = build_format_v2("Кипр", mode, legacy_result.text)
         v2_raw = _inject_morning_feels(v2_raw, mode)
         v2_raw = _inject_morning_best_window(v2_raw, mode)
-        v2_raw = _inject_morning_score(v2_raw, mode, morning_weather_evidence)
+        v2_raw = _inject_morning_score(v2_raw, mode, weather_evidence)
         v2_raw = _inject_evening_score(v2_raw, mode)
         v2_raw = _apply_format_v2_test_polish(v2_raw)
         v2_raw = _apply_confidence_polish(v2_raw)
@@ -3929,6 +3933,11 @@ async def main() -> None:
         # voice line first, so re-applying it never duplicates the 💬 line.
         v2_raw = _apply_editorial_voice(v2_raw, mode)
         v2_raw = _apply_compact(v2_raw)
+        # Last deterministic safety constraint, not an editorial generation pass.
+        if not mode.startswith("morn"):
+            from cyprus_hazard_score import enforce_evening_hazard_score
+            v2_raw = enforce_evening_hazard_score(
+                v2_raw, legacy_result.text, weather_evidence)
         final_result = sanitize_post_text(v2_raw)
         final_label = "FORMAT_V2 MESSAGE"
         print("\n===== FORMAT_V2 RAW BEGIN =====\n")

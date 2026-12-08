@@ -3234,13 +3234,29 @@ def build_message(
         return "\n".join(P)
 
     # === ВЕЧЕР ===
+    if weather_evidence is not None:
+        # Reuse the already acquired target-date data; no additional provider calls.
+        weather_evidence.update({
+            "forecast_date": tom.date().isoformat(),
+            "city_checks": [],
+            "city_expected_checks": len(sea_pairs) + len(other_pairs),
+            "region_weather_check": _cyprus_city_forecast_evidence(
+                "Limassol", wm_region, tz_obj, tom.date()),
+            "official_warnings_checked": False,
+            "official_warnings_source": None,
+            "official_warnings_checked_at": None,
+        })
+    evening_evidence_args = (
+        {"target_date": tom.date(), "weather_evidence": weather_evidence}
+        if weather_evidence is not None else {}
+    )
     if storm_region.get("warning"):
         P.append(storm_region["warning_text"])
         P.append("———")
 
     sea_rows: List[tuple[float, str]] = []
     for city, (la, lo) in sea_pairs:
-        tmax, line = _city_detail_line(city, la, lo, tz_obj, include_sst=True)
+        tmax, line = _city_detail_line(city, la, lo, tz_obj, include_sst=True, **evening_evidence_args)
         if tmax is not None and line:
             try:
                 hl = _water_highlights(city, la, lo, tz_obj)
@@ -3260,7 +3276,7 @@ def build_message(
 
     oth_rows: List[tuple[float, str]] = []
     for city, (la, lo) in other_pairs:
-        tmax, line = _city_detail_line(city, la, lo, tz_obj, include_sst=False)
+        tmax, line = _city_detail_line(city, la, lo, tz_obj, include_sst=False, **evening_evidence_args)
         if tmax is not None and line:
             oth_rows.append((float(tmax), line))
     if oth_rows:
