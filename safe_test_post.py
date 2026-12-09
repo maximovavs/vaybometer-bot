@@ -2331,6 +2331,34 @@ def _cy_remove_broken_image(path: Path | None) -> None:
         pass
 
 
+def _cy_structured_visual_weather(
+    weather_evidence: dict[str, object] | None,
+    mode: str,
+    base_date: object,
+) -> dict[str, object] | None:
+    """Target-day structured visual weather from the post's own forecast evidence."""
+    from visual_context_cy import build_structured_visual_weather
+
+    post_type = str(mode or "").strip().lower()
+    if post_type not in {"morning", "evening"}:
+        return None
+    try:
+        target = base_date if post_type == "morning" else base_date.add(days=1)
+        target_date = target.to_date_string()
+    except Exception:
+        return None
+    # Mandatory city set and read multiplicity mirror build_message(): the morning
+    # reads every coastal city twice (extrema + coastal rows), the evening once.
+    coastal_reads = 2 if post_type == "morning" else 1
+    expected_city_reads = {city: coastal_reads for city, _coords in SEA_CITIES_ORDERED}
+    for city in OTHER_CITIES_ALL:
+        expected_city_reads[city] = expected_city_reads.get(city, 0) + 1
+    return build_structured_visual_weather(
+        weather_evidence, post_type=post_type, target_date=target_date,
+        expected_city_reads=expected_city_reads,
+    )
+
+
 async def _build_safe_test_image(
     final_text: str,
     mode: str,
@@ -2341,6 +2369,7 @@ async def _build_safe_test_image(
     image_chat_id: int | None,
     image_only_recovery: bool = False,
     provider_semantic_qa_evaluator: object = False,
+    structured_visual_weather: dict[str, object] | None = None,
 ) -> dict[str, object]:
     if send_image_to_test and send_image_to_chat:
         raise SystemExit(
@@ -2447,6 +2476,7 @@ async def _build_safe_test_image(
             final_text,
             post_type=mode,
             visibility_metadata=visibility_metadata,
+            structured_weather=structured_visual_weather,
         )
         curated_fallback_eligible = scenario_for_context(canonical_visual_context) != "unknown"
         provider_eligible = curated_fallback_eligible or has_forecast_scene_haze(canonical_visual_context)
@@ -3948,6 +3978,10 @@ async def main() -> None:
             weather_evidence=weather_evidence,
         )
 
+    # P1-C R4: the image pipeline receives the minimal structured target-day
+    # forecast built from the already-collected evidence, not the RAW MESSAGE.
+    structured_visual_weather = _cy_structured_visual_weather(weather_evidence, mode, base_date)
+
     legacy_result = sanitize_post_text(raw_msg)
     final_result = legacy_result
     final_label = "SAFE MESSAGE"
@@ -4082,6 +4116,7 @@ async def main() -> None:
             # Publication paths enforce provider semantic QA. Direct unit harnesses
             # can inject a fake evaluator without making any network call.
             provider_semantic_qa_evaluator=None,
+            structured_visual_weather=structured_visual_weather,
         )
         status = str(result.get("result") or "unknown")
         _cy_morning_phase(

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 import re
 from typing import Any, Mapping, Optional
 
@@ -170,6 +171,9 @@ class VisualContextCY:
     city_weather_lines: list[str] = field(default_factory=list)
     coastal_weather_lines: list[str] = field(default_factory=list)
     evidence: dict[str, Any] = field(default_factory=dict)
+    # P1-C R4 provenance of the clear/cloudy classification.
+    sky_source: str = "text"
+    structured_weather_status: str = "absent"
 
     @property
     def visibility_m(self) -> Optional[float]:
@@ -177,6 +181,240 @@ class VisualContextCY:
         if self.morning_min_visibility_m is not None:
             return self.morning_min_visibility_m
         return self.current_visibility_m
+
+
+# P1-C R4: structured visual weather contract. Built only from the already-read
+# per-city target-local-date daily forecast evidence (no provider request, no RAW
+# MESSAGE). It may decide clear/cloudy only; every other weather class keeps its
+# existing source and priority, and anything incomplete stays unknown.
+STRUCTURED_VISUAL_WEATHER_SCHEMA = "cy_visual_weather_v1"
+_STRUCTURED_SOURCE = "daily_forecast_wmo"
+_STRUCTURED_PERIOD = "representative_daytime"
+_STRUCTURED_MAX_AGE_SEC = 1800
+_STRUCTURED_FRESH_SOURCES = ("live", "cache_fresh")
+# Daily WMO sky codes only. Fog, precipitation and thunder codes never become sky.
+# Per-city class follows the visual taxonomy: WMO 2 (переменная облачность) is
+# partly cloudy, never overcast; only WMO 3 (пасмурно) is overcast.
+_STRUCTURED_SKY_WMO = {0: "clear", 1: "clear", 2: "partly_cloudy", 3: "overcast"}
+# Factual city-row sky wording (same WMO descriptions the city rows are built from).
+_TEXT_SKY_PATTERNS = (
+    ("overcast", re.compile(r"пасмур", re.I)),
+    ("partly_cloudy", re.compile(r"переменн\w*\s+облач|облачно\s+с\s+прояснен|малооблач|небольш\w*\s+облач", re.I)),
+    ("cloudy_unspecified", re.compile(r"облач", re.I)),
+    ("clear", re.compile(r"ясно|безоблач|солнечн", re.I)),
+)
+_STRUCTURED_CITY_FIELDS = (
+    "city", "date", "wmo_code", "complete", "fresh", "time_aligned", "thunder",
+    "weather_source", "weather_age_sec",
+)
+_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_TEXT_DATE_RE = re.compile(r"\b(\d{2})\.(\d{2})\.(\d{4})\b")
+
+
+def build_structured_visual_weather(
+    weather_evidence: Optional[Mapping[str, Any]],
+    *,
+    post_type: str,
+    target_date: str,
+    expected_city_reads: Optional[Mapping[str, int]] = None,
+) -> Optional[dict[str, Any]]:
+    """Copy the minimal allowlisted per-city daily forecast facts into the contract.
+
+    ``expected_city_reads`` is the orchestrator's mandatory city set with the read
+    multiplicity of the post type (it never comes from the evidence itself).
+    """
+    if not isinstance(weather_evidence, Mapping):
+        return None
+    checks = weather_evidence.get("city_checks")
+    if not isinstance(checks, list):
+        return None
+    cities: list[dict[str, Any]] = []
+    for item in checks:
+        if isinstance(item, Mapping):
+            cities.append({key: item.get(key) for key in _STRUCTURED_CITY_FIELDS})
+        else:
+            cities.append({"invalid_record": True})
+    return {
+        "schema": STRUCTURED_VISUAL_WEATHER_SCHEMA,
+        "post_type": str(post_type or "").strip().lower(),
+        "target_date": str(target_date or ""),
+        "period": _STRUCTURED_PERIOD,
+        "source": _STRUCTURED_SOURCE,
+        "expected_city_checks": weather_evidence.get("city_expected_checks"),
+        "expected_city_reads": (
+            {str(key): value for key, value in expected_city_reads.items()}
+            if isinstance(expected_city_reads, Mapping) else None
+        ),
+        "cities": cities,
+    }
+
+
+def _structured_city_key(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    low = value.strip().lower()
+    return next((key for key, aliases in _CITY_ALIASES.items() if low in aliases), None)
+
+
+def _text_target_date(text: str) -> Optional[str]:
+    match = _TEXT_DATE_RE.search(str(text or ""))
+    return f"{match.group(3)}-{match.group(2)}-{match.group(1)}" if match else None
+
+
+def _text_city_sky(city_lines: list[str]) -> dict[str, str]:
+    """Sky class stated by factual single-city weather rows (editorial lines excluded)."""
+    found: dict[str, str] = {}
+    for line in city_lines:
+        if _is_derived_summary_line(line):
+            continue
+        cities = _cities_in_line(line.lower())
+        if len(cities) != 1:
+            continue
+        label = next((name for name, pattern in _TEXT_SKY_PATTERNS if pattern.search(line)), None)
+        if label is None:
+            continue
+        previous = found.setdefault(cities[0], label)
+        if previous != label:
+            found[cities[0]] = "ambiguous"
+    return found
+
+
+def _text_sky_compatible(structured_class: str, text_class: str) -> bool:
+    if text_class == "cloudy_unspecified":
+        return structured_class in {"partly_cloudy", "overcast"}
+    return structured_class == text_class
+
+
+def _combined_sky(classes: set[str]) -> str:
+    if classes == {"clear"}:
+        return "clear"
+    if classes == {"overcast"}:
+        return "cloudy"
+    return "mixed"
+
+
+def _structured_daytime_sky(
+    structured: Any,
+    *,
+    post_type: str,
+    text_target_date: Optional[str],
+    scene_focus: str,
+    text_city_sky: Optional[Mapping[str, str]] = None,
+) -> tuple[Optional[set[str]], dict[str, Any]]:
+    """Fail-closed validation. Returns (sky classes or None, diagnostics)."""
+    info: dict[str, Any] = {"status": "absent", "classes": [], "cities": []}
+    if structured is None:
+        return None, info
+
+    def reject(status: str) -> tuple[None, dict[str, Any]]:
+        info["status"] = status
+        return None, info
+
+    if not isinstance(structured, Mapping):
+        return reject("invalid_type")
+    if structured.get("schema") != STRUCTURED_VISUAL_WEATHER_SCHEMA:
+        return reject("invalid_schema")
+    if structured.get("post_type") != post_type:
+        return reject("post_type_mismatch")
+    target = structured.get("target_date")
+    if not isinstance(target, str) or not _ISO_DATE_RE.fullmatch(target):
+        return reject("invalid_target_date")
+    info["target_date"] = target
+    if text_target_date is None or target != text_target_date:
+        return reject("target_date_mismatch")
+    if structured.get("period") != _STRUCTURED_PERIOD or structured.get("source") != _STRUCTURED_SOURCE:
+        return reject("invalid_period_or_source")
+    cities = structured.get("cities")
+    expected = structured.get("expected_city_checks")
+    if not isinstance(cities, list) or not cities:
+        return reject("insufficient_no_cities")
+    if type(expected) is not int or expected != len(cities):
+        return reject("insufficient_city_count")
+    # Every mandatory city must be read exactly as often as the post type reads it;
+    # a duplicate of one city never compensates for a missing city.
+    expected_reads = structured.get("expected_city_reads")
+    if not isinstance(expected_reads, Mapping) or not expected_reads:
+        return reject("missing_expected_city_reads")
+    required: dict[str, int] = {}
+    for name, count in expected_reads.items():
+        key = _structured_city_key(name)
+        if key is None or key in required or type(count) is not int or count < 1:
+            return reject("invalid_expected_city_reads")
+        required[key] = count
+    if sum(required.values()) != expected:
+        return reject("invalid_expected_city_reads")
+    actual_reads: dict[str, int] = {}
+    for item in cities:
+        if not isinstance(item, Mapping) or item.get("invalid_record"):
+            return reject("invalid_city_record")
+        key = _structured_city_key(item.get("city"))
+        if key is None:
+            return reject("unknown_city")
+        actual_reads[key] = actual_reads.get(key, 0) + 1
+    if actual_reads != required:
+        return reject("city_read_multiplicity_mismatch")
+
+    codes: dict[str, int] = {}
+    unusable: set[str] = set()
+    for item in cities:
+        if not isinstance(item, Mapping) or item.get("invalid_record"):
+            return reject("invalid_city_record")
+        key = _structured_city_key(item.get("city"))
+        if key is None:
+            return reject("unknown_city")
+        if item.get("date") != target:
+            return reject("city_date_mismatch")
+        # Thunder evidence is kept even for incomplete rows; it always wins.
+        if item.get("thunder") is not False:
+            return reject("thunder_or_unknown_thunder")
+        code = item.get("wmo_code")
+        if code is not None:
+            if type(code) is not int:
+                return reject("invalid_wmo_code")
+            if codes.setdefault(key, code) != code:
+                return reject("contradictory_city_reads")
+            # Precipitation, fog or any non-sky code anywhere defers to the
+            # existing hazard/text logic instead of a partial sky claim.
+            if code not in _STRUCTURED_SKY_WMO:
+                return reject("non_sky_condition")
+        age = item.get("weather_age_sec")
+        complete = (
+            code is not None
+            and item.get("complete") is True
+            and item.get("fresh") is True
+            and item.get("time_aligned") is True
+            and item.get("weather_source") in _STRUCTURED_FRESH_SOURCES
+            and type(age) in (int, float)
+            and math.isfinite(float(age))
+            and 0 <= float(age) <= _STRUCTURED_MAX_AGE_SEC
+        )
+        if not complete:
+            # One incomplete/stale read makes that city unusable, even if another
+            # read of the same city was complete.
+            unusable.add(key)
+
+    present = {_structured_city_key(item.get("city")) for item in cities}
+    if scene_focus == "coastal":
+        relevant = {key for key in present if key in _COASTAL_CITIES}
+    elif scene_focus == "inland":
+        relevant = {key for key in present if key not in _COASTAL_CITIES}
+    else:
+        relevant = set(present)
+    if not relevant:
+        return reject("insufficient_geography")
+    if relevant & unusable:
+        return reject("insufficient_incomplete_or_stale")
+    # A factual city row that states a different sky is a confirmed contradiction.
+    for key, text_class in (text_city_sky or {}).items():
+        if key in codes and (
+            text_class == "ambiguous"
+            or not _text_sky_compatible(_STRUCTURED_SKY_WMO[codes[key]], text_class)
+        ):
+            info["conflict_city"] = key
+            return reject("conflict_with_text")
+    classes = {_STRUCTURED_SKY_WMO[codes[key]] for key in relevant}
+    info.update(status="valid", classes=sorted(classes), cities=sorted(relevant))
+    return classes, info
 
 
 def _plain_line(raw: str) -> str:
@@ -430,8 +668,13 @@ def parse_visual_context_cy(
     text: str,
     post_type: Optional[str] = None,
     visibility_metadata: Optional[Mapping[str, Any]] = None,
+    structured_weather: Optional[Mapping[str, Any]] = None,
 ) -> VisualContextCY:
-    """Parse finalized Cyprus FORMAT_V2 text without network or model calls."""
+    """Parse finalized Cyprus FORMAT_V2 text without network or model calls.
+
+    ``structured_weather`` (P1-C R4) is the optional ``cy_visual_weather_v1``
+    contract. It can only supply the representative-daytime clear/cloudy class.
+    """
     if not isinstance(text, str):
         raise TypeError("text must be a string")
 
@@ -803,6 +1046,42 @@ def parse_visual_context_cy(
         visibility_forecast_window,
         list(evidence["weather_lines"]),
     )
+    # P1-C R4: the editorial text may drop the city sky descriptions. A valid
+    # structured daily forecast decides clear/cloudy for the representative day
+    # only when no higher-priority weather, storm or reduced visibility exists.
+    sky_source = "text"
+    structured_classes, structured_info = _structured_daytime_sky(
+        structured_weather,
+        post_type=resolved_post_type,
+        text_target_date=_text_target_date(text),
+        scene_focus=scene_focus,
+        text_city_sky=_text_city_sky(city_lines),
+    )
+    if structured_classes is not None:
+        blocked_by = None
+        if weather_main not in {"unknown", "clear", "cloudy", "mixed"}:
+            blocked_by = "higher_priority_weather"
+        elif thunderstorm or explicit_storm or actual_precipitation:
+            blocked_by = "storm_or_precipitation"
+        elif visibility_condition != "clear":
+            blocked_by = "reduced_visibility"
+        elif visual_forecast_period != "representative_daytime":
+            blocked_by = "non_daytime_period"
+        if blocked_by:
+            structured_info["status"] = f"not_applied:{blocked_by}"
+        else:
+            weather_main = _combined_sky(structured_classes)
+            sky_source = "structured_daily_forecast"
+    if structured_weather is not None and sky_source != "structured_daily_forecast":
+        # A supplied but rejected/unapplied contract never leaves a text-derived
+        # positive sky (editorial wording, stale data, hazards or contradictions).
+        # Higher-priority weather classes are untouched.
+        if weather_main in {"clear", "cloudy", "mixed"}:
+            structured_info["text_sky_suppressed"] = weather_main
+            weather_main = "unknown"
+            sky_source = "none"
+    structured_info["text_sky_hits"] = sorted(weather_hits & {"clear", "cloudy"})
+    evidence["structured_weather"] = structured_info
     hazards: list[str] = []
     if inland_heat_candidate or (temp_max is not None and temp_max >= 33):
         hazards.append("heat")
@@ -882,6 +1161,8 @@ def parse_visual_context_cy(
         city_weather_lines=city_lines,
         coastal_weather_lines=coastal_lines,
         evidence=evidence,
+        sky_source=sky_source,
+        structured_weather_status=str(structured_info["status"]),
     )
 
 
@@ -934,4 +1215,9 @@ def has_forecast_scene_haze(ctx: VisualContextCY) -> bool:
     return True
 
 
-__all__ = ["VisualContextCY", "parse_visual_context_cy"]
+__all__ = [
+    "STRUCTURED_VISUAL_WEATHER_SCHEMA",
+    "VisualContextCY",
+    "build_structured_visual_weather",
+    "parse_visual_context_cy",
+]
