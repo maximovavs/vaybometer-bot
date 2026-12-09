@@ -1823,6 +1823,529 @@ def cy_macro_fields_are_absent_from_the_ordered_cache_key() -> None:
             assert decision.style_name.endswith(expected_digest)
 
 
+
+# ---------------------------------------------------------------------------
+# P1-C R4 structured visual weather context.
+# PRODUCTION-DERIVED FIXTURE, not original production evidence:
+# - the FORMAT_V2 text is the exact published morning post of 2026-12-08
+#   (job 147525316327, run 48080046355; final_text_length=1002);
+# - the per-city daily WMO codes are reconstructed from that run's RAW MESSAGE
+#   (переменная облачность=2, преимущественно ясно=1); Nicosia/Troodos are not
+#   shown in the RAW post, so their records are deliberately unknown/incomplete;
+# - visibility metadata mirrors the run's image diagnostics (single hourly code 0);
+# - provenance/freshness values are synthetic. The original provider payload
+#   was not preserved.
+# ---------------------------------------------------------------------------
+P1C_R4_FORMAT_V2_0812 = '<b>🌅 Кипр сегодня (08.12.2026)</b>\n🌡 Теплее всего — Лимассол (12°), прохладнее — Тродос (4°) (диапазон 4–12°).\n💨 Ветер: 2.5 м/с (ЗЮЗ) • порывы до 8 м/с • 🔹 1021 гПа ↑\n🌡 Ощущается: тепло в Лимассол; свежее на Тродосе.\n✨ VayboMeter: н/д — официальные предупреждения не проверены.\n💬 По ощущениям дня: погода сегодня предсказуемая — без сюрпризов в обе стороны.\n🏭 Воздух: AQI 35 (низкий) • PM₂.₅ 3 / PM₁₀ 4 • 🌿 пыльца: низкий • 🛰 OM • данные на 16:00\n🏭 Воздух по городам: везде 🟢\n\n🌊 Море: средняя вода 19.5°C.\n\n🌍 Сейсмика 24ч: 3 микрособытия и 3 слабых события; сильнейшее M2.2, 242 км от Никосии.\n🧲 Космопогода: Kp 1.7 • 🌬️\n☀️ <b>Солнце, Луна и ритм дня</b>\n🌇 Закат сегодня: 16:37\n🌑 Новолуние в Стрельце — время намерений и мягкого планирования.\n✨ 1% освещённости — не спеши — сначала настрой и наблюдение.\n➿ Общий фон: нейтрально — ориентируйся на самочувствие.\n💚 В плюсе: ✈️ поездки.\n✅ План: вода и завтрак, 20-мин прогулка до полудня, короткая растяжка вечером.\n#Кипр #погода #здоровье #Никосия #Тродос'
+P1C_R4_VISIBILITY_0812 = {
+    "condition": "clear", "current_visibility_m": 42540.0, "morning_min_visibility_m": 37760.0,
+    "weather_code": 0, "weather_code_source": "hourly_morning",
+    "observation_time": "2026-12-08T04:00", "confidence": "high",
+    "classification_reason": "visibility 37760 m is above reduced-visibility threshold",
+    "location_label": "Лимассол", "evidence_source": "hourly_morning+air_quality",
+}
+_P1C_R4_COAST_CODES = (("Limassol", 2), ("Pafos", 2), ("Paralimni", 1), ("Larnaca", 2))
+_P1C_R4_SEA_LINE = "🌊 Море: средняя вода 19.5°C."
+
+
+def _r4_city(city, code, date="2026-12-08", **overrides):
+    record = {
+        "city": city, "date": date, "complete": True, "fresh": True, "time_aligned": True,
+        "thunder": False, "wmo_code": code, "weather_source": "live", "weather_age_sec": 0,
+    }
+    record.update(overrides)
+    return record
+
+
+def _r4_unknown_city(city, date="2026-12-08"):
+    return _r4_city(city, None, date, complete=False)
+
+
+def _r4_structured(post_type="morning", target="2026-12-08", coast=_P1C_R4_COAST_CODES,
+                   inland=(("Nicosia", None), ("Troodos", None)), mutate=None):
+    from visual_context_cy import build_structured_visual_weather
+
+    def row(city, code):
+        return _r4_city(city, code, target) if code is not None else _r4_unknown_city(city, target)
+
+    if post_type == "morning":
+        # Same order as build_message: extrema pass (coast + inland), then coastal rows.
+        checks = ([row(c, k) for c, k in coast] + [row(c, k) for c, k in inland]
+                  + [row(c, k) for c, k in coast])
+    else:
+        checks = [row(c, k) for c, k in coast] + [row(c, k) for c, k in inland]
+    evidence = {"city_checks": checks, "city_expected_checks": len(checks)}
+    if mutate:
+        mutate(evidence)
+    contract = build_structured_visual_weather(evidence, post_type=post_type, target_date=target)
+    # The orchestrator's mandatory city set (see _cy_structured_visual_weather). Set on the
+    # contract directly so these behavioural tests also run unchanged against older builders.
+    contract["expected_city_reads"] = _r4_expected_reads(post_type)
+    return contract
+
+
+def _r4_expected_reads(post_type="morning"):
+    # Mirrors safe_test_post._cy_structured_visual_weather (orchestrator city set).
+    coastal = 2 if post_type == "morning" else 1
+    reads = {city: coastal for city, _code in _P1C_R4_COAST_CODES}
+    reads.update({"Nicosia": 1, "Troodos": 1})
+    return reads
+
+
+def _r4_parse(text=None, structured=None, metadata=P1C_R4_VISIBILITY_0812, post_type="morning"):
+    return parse_visual_context_cy(
+        P1C_R4_FORMAT_V2_0812 if text is None else text,
+        post_type=post_type,
+        visibility_metadata=metadata,
+        structured_weather=structured,
+    )
+
+
+def cy_r4_production_replay_cloudiness_survives_format_v2() -> None:
+    from curated_fallback_cy import scenario_for_context
+
+    legacy = parse_visual_context_cy(
+        P1C_R4_FORMAT_V2_0812, post_type="morning", visibility_metadata=P1C_R4_VISIBILITY_0812,
+    )
+    # The published text lost every city sky description; the single hourly code 0
+    # is not representative-day evidence and must not turn into a clear day.
+    assert legacy.primary_weather == "unknown" and legacy.weather_code == 0
+    assert scenario_for_context(legacy) == "unknown"
+    ctx = _r4_parse(structured=_r4_structured())
+    assert ctx.primary_weather == ctx.weather_main == "mixed", ctx.evidence["structured_weather"]
+    assert ctx.sky_source == "structured_daily_forecast"
+    assert ctx.structured_weather_status == "valid"
+    assert ctx.evidence["structured_weather"]["cities"] == ["larnaca", "limassol", "paphos", "paralimni"]
+    assert ctx.scene_focus == "coastal" and ctx.visual_forecast_period == "representative_daytime"
+    assert not ctx.actual_precipitation and not ctx.explicit_storm
+    assert scenario_for_context(ctx) != "unknown"
+
+
+def cy_r4_structured_sky_is_independent_of_editorial_text() -> None:
+    structured = _r4_structured()
+    variants = (
+        P1C_R4_FORMAT_V2_0812,
+        P1C_R4_FORMAT_V2_0812.replace(
+            "💬 По ощущениям дня: погода сегодня предсказуемая — без сюрпризов в обе стороны.\n", ""),
+        P1C_R4_FORMAT_V2_0812.replace("✅ План:", "💬 По ощущениям дня: солнечно и ясно.\n✅ План:"),
+        P1C_R4_FORMAT_V2_0812.replace("✅ План:", "🧭 Главное сегодня: облачно, но спокойно.\n✅ План:"),
+    )
+    assert len(set(variants)) == len(variants)
+    results = {_r4_parse(text, structured).primary_weather for text in variants}
+    assert results == {"mixed"}, results
+    # Same texts, different valid forecasts: the forecast decides, not editorial copy.
+    clear = _r4_structured(coast=tuple((c, 0) for c, _ in _P1C_R4_COAST_CODES))
+    cloudy = _r4_structured(coast=tuple((c, 3) for c, _ in _P1C_R4_COAST_CODES))
+    for structured, expected in ((clear, "clear"), (cloudy, "cloudy")):
+        for text in variants:
+            assert _r4_parse(text, structured).primary_weather == expected, (expected, text[-80:])
+
+
+def cy_r4_incomplete_contradictory_stale_or_misdated_stays_unknown() -> None:
+    def set_city(index, **values):
+        return lambda ev: ev["city_checks"][index].update(values)
+
+    def clear_all(ev):
+        ev["city_checks"].clear()
+        ev["city_expected_checks"] = 0
+
+    cases = {
+        "absent": None,
+        "invalid_type": ["not", "a", "mapping"],
+        "invalid_schema": dict(_r4_structured(), schema="cy_visual_weather_v0"),
+        "post_type_mismatch": dict(_r4_structured(), post_type="evening"),
+        "target_date_mismatch": _r4_structured(target="2026-12-09"),
+        "invalid_target_date": dict(_r4_structured(), target_date="08.12.2026"),
+        "invalid_period_or_source": dict(_r4_structured(), period="current"),
+        "insufficient_city_count": _r4_structured(mutate=lambda ev: ev["city_checks"].pop()),
+        "insufficient_no_cities": _r4_structured(mutate=clear_all),
+        "city_date_mismatch": _r4_structured(mutate=set_city(1, date="2026-12-07")),
+        "unknown_city": _r4_structured(mutate=set_city(0, city="Atlantis")),
+        "invalid_city_record": _r4_structured(mutate=lambda ev: ev["city_checks"].__setitem__(0, "x")),
+        "invalid_wmo_code": _r4_structured(mutate=set_city(0, wmo_code=True)),
+        "contradictory_city_reads": _r4_structured(mutate=set_city(6, wmo_code=0)),
+        "non_sky_condition": _r4_structured(mutate=set_city(4, wmo_code=61)),
+        "thunder_or_unknown_thunder": _r4_structured(mutate=set_city(5, thunder=True)),
+        "insufficient_incomplete_or_stale": _r4_structured(mutate=set_city(2, fresh=False)),
+    }
+    stale = {
+        "cache_stale": set_city(0, weather_source="cache_stale"),
+        "old": set_city(7, weather_age_sec=1801),
+        "nan_age": set_city(1, weather_age_sec=float("nan")),
+        "bool_age": set_city(1, weather_age_sec=True),
+        "not_aligned": set_city(3, time_aligned=False),
+        "incomplete_repeat_read": set_city(9, complete=False),
+        "missing_thunder_flag": set_city(0, thunder=None),
+        "code_float": set_city(0, wmo_code=2.0),
+    }
+    for name, mutate in stale.items():
+        cases["stale:" + name] = _r4_structured(mutate=mutate)
+    for name, structured in cases.items():
+        ctx = _r4_parse(structured=structured)
+        assert ctx.primary_weather == "unknown", (name, ctx.evidence["structured_weather"])
+        assert ctx.sky_source == "text", name
+        expected = name.split(":", 1)[0]
+        if expected == "stale":
+            assert ctx.structured_weather_status in {
+                "insufficient_incomplete_or_stale", "invalid_wmo_code", "thunder_or_unknown_thunder",
+            }, (name, ctx.structured_weather_status)
+        else:
+            assert ctx.structured_weather_status == expected, (name, ctx.structured_weather_status)
+    # A single current/hourly code is never representative-day sky evidence.
+    for code, source in ((0, "current"), (1, "hourly_morning"), (3, "forecast")):
+        metadata = dict(P1C_R4_VISIBILITY_0812, weather_code=code, weather_code_source=source)
+        assert _r4_parse(metadata=metadata).primary_weather == "unknown", (code, source)
+
+
+def cy_r4_haze_and_reduced_visibility_never_become_false_clear() -> None:
+    from visual_context_cy import has_forecast_scene_haze
+    from visibility_context import VISIBILITY_CONDITIONS
+
+    clear = _r4_structured(coast=tuple((c, 0) for c, _ in _P1C_R4_COAST_CODES))
+    reduced = sorted(VISIBILITY_CONDITIONS - {"clear"})
+    assert reduced
+    for condition in reduced:
+        metadata = dict(P1C_R4_VISIBILITY_0812, condition=condition)
+        legacy = _r4_parse(metadata=metadata)
+        ctx = _r4_parse(metadata=metadata, structured=clear)
+        assert ctx.visibility_condition == condition
+        assert ctx.primary_weather == legacy.primary_weather != "clear", (condition, ctx.primary_weather)
+        assert ctx.sky_source == "text"
+        # Dust/fog visibility already sets a higher-priority weather class.
+        assert ctx.structured_weather_status in {
+            "not_applied:reduced_visibility", "not_applied:higher_priority_weather",
+        }, (condition, ctx.structured_weather_status)
+    # A forecast morning haze line keeps the narrow provider-only haze route intact.
+    haze_text = P1C_R4_FORMAT_V2_0812.replace(
+        _P1C_R4_SEA_LINE, _P1C_R4_SEA_LINE + "\n🌫 Лимассол: утром местами дымка.")
+    legacy = _r4_parse(haze_text)
+    ctx = _r4_parse(haze_text, clear)
+    assert has_forecast_scene_haze(legacy) and has_forecast_scene_haze(ctx)
+    assert ctx.primary_weather == "unknown"
+    assert ctx.structured_weather_status == "not_applied:non_daytime_period"
+
+
+def cy_r4_precipitation_thunder_and_heat_keep_priority() -> None:
+    clear = _r4_structured(coast=tuple((c, 0) for c, _ in _P1C_R4_COAST_CODES))
+    rain = P1C_R4_FORMAT_V2_0812.replace(_P1C_R4_SEA_LINE, _P1C_R4_SEA_LINE + "\nЛимассол: 12/8 °C • 🌧 дождь")
+    hot = P1C_R4_FORMAT_V2_0812.replace(_P1C_R4_SEA_LINE, _P1C_R4_SEA_LINE + "\nНикосия: 35/22 °C, жара")
+    thunder = P1C_R4_FORMAT_V2_0812.replace(
+        _P1C_R4_SEA_LINE, _P1C_R4_SEA_LINE + "\n⚠️ По прогнозу: локальные грозы — Пафос")
+    # The Nicosia heat line widens the scene to coast+inland, so every city is required.
+    clear_all = _r4_structured(coast=tuple((c, 0) for c, _ in _P1C_R4_COAST_CODES),
+                               inland=(("Nicosia", 0), ("Troodos", 0)))
+    for text, expected, structured in ((rain, "rain", clear), (hot, "hot", clear_all)):
+        ctx = _r4_parse(text, structured)
+        assert ctx.primary_weather == expected, (expected, ctx.primary_weather)
+        assert ctx.structured_weather_status == "not_applied:higher_priority_weather"
+    ctx = _r4_parse(thunder, clear)
+    assert ctx.thunderstorm and ctx.explicit_storm and ctx.primary_weather != "clear"
+    assert ctx.structured_weather_status == "not_applied:storm_or_precipitation"
+    # Structured thunder from the existing visibility metadata also blocks a sky claim.
+    ctx = _r4_parse(metadata=dict(P1C_R4_VISIBILITY_0812, weather_code=95), structured=clear)
+    assert ctx.thunderstorm and ctx.primary_weather == "unknown"
+    # Fog, precipitation and thunder codes in the contract never become a sky class.
+    for code in (45, 48, 51, 61, 71, 80, 95, 96, 99):
+        structured = _r4_structured(coast=(("Limassol", code),) + _P1C_R4_COAST_CODES[1:])
+        ctx = _r4_parse(structured=structured)
+        assert ctx.primary_weather == "unknown", code
+        assert ctx.structured_weather_status == "non_sky_condition", (code, ctx.structured_weather_status)
+
+
+def cy_r4_geography_is_scene_consistent() -> None:
+    coast_clear = tuple((c, 0) for c, _ in _P1C_R4_COAST_CODES)
+    # Coastal scene: inland cloud does not leak into a clear coast.
+    ctx = _r4_parse(structured=_r4_structured(coast=coast_clear, inland=(("Nicosia", 3), ("Troodos", 3))))
+    assert ctx.scene_focus == "coastal" and ctx.primary_weather == "clear"
+    # A missing coastal city cannot be replaced by complete inland data.
+    structured = _r4_structured(coast=(("Limassol", None),) + coast_clear[1:],
+                                inland=(("Nicosia", 0), ("Troodos", 0)))
+    ctx = _r4_parse(structured=structured)
+    assert ctx.primary_weather == "unknown"
+    assert ctx.structured_weather_status == "insufficient_incomplete_or_stale"
+    # Island-wide scene needs every city; the production fixture has unknown inland rows.
+    island = "<b>🌅 Кипр сегодня (08.12.2026)</b>\nЭнергия дня ровная."
+    ctx = _r4_parse(island, _r4_structured(), metadata=None)
+    assert ctx.scene_focus == "island_wide" and ctx.primary_weather == "unknown"
+    ctx = _r4_parse(island, _r4_structured(inland=(("Nicosia", 3), ("Troodos", 3))), metadata=None)
+    assert ctx.primary_weather == "mixed"
+    assert ctx.evidence["structured_weather"]["cities"] == [
+        "larnaca", "limassol", "nicosia", "paphos", "paralimni", "troodos"]
+
+
+def cy_r4_morning_evening_and_recovery_temporal_integrity() -> None:
+    evening_text = (
+        "<b>🌅 Кипр завтра (09.12.2026)</b>\n"
+        "🌡 Теплее всего — Лимассол (13°).\n"
+        + _P1C_R4_SEA_LINE + "\n"
+        "#Кипр #погода"
+    )
+    evening = _r4_structured(post_type="evening", target="2026-12-09")
+    ctx = _r4_parse(evening_text, evening, metadata=None, post_type="evening")
+    assert ctx.primary_weather == "mixed" and ctx.visual_forecast_period == "representative_daytime"
+    # Today's forecast never illustrates tomorrow's evening post, and vice versa.
+    assert _r4_parse(evening_text, _r4_structured(), metadata=None, post_type="evening"
+                     ).structured_weather_status == "post_type_mismatch"
+    assert _r4_parse(structured=evening).structured_weather_status == "post_type_mismatch"
+    assert _r4_parse(evening_text, dict(evening, target_date="2026-12-08"), metadata=None,
+                     post_type="evening").structured_weather_status == "target_date_mismatch"
+    assert _r4_parse(evening_text, _r4_structured(post_type="evening", target="2026-12-08"),
+                     metadata=None, post_type="evening").primary_weather == "unknown"
+    # An evening tomorrow-morning event keeps its timed period; no daytime sky override.
+    timed = evening_text.replace("#Кипр", "Лимассол: завтра утром туман.\n#Кипр")
+    ctx = _r4_parse(timed, evening, metadata=None, post_type="evening")
+    assert ctx.visual_forecast_period == "tomorrow_morning"
+    assert ctx.primary_weather != "clear" and ctx.sky_source == "text"
+    # Recovery rebuild for the same target date: fresh cache is valid, stale is not.
+    def fresh_cache(ev):
+        for check in ev["city_checks"]:
+            if check["wmo_code"] is not None:
+                check.update(weather_source="cache_fresh", weather_age_sec=1200)
+
+    def stale_cache(ev):
+        for check in ev["city_checks"]:
+            check.update(weather_source="cache_stale", weather_age_sec=27000, fresh=False)
+
+    assert _r4_parse(structured=_r4_structured(mutate=fresh_cache)).primary_weather == "mixed"
+    assert _r4_parse(structured=_r4_structured(mutate=stale_cache)).primary_weather == "unknown"
+
+
+def cy_r4_contract_is_minimal_and_diagnostics_stay_out_of_cache_key() -> None:
+    from visual_context_cy import build_structured_visual_weather
+
+    evidence = {"city_checks": [dict(_r4_city("Limassol", 2), raw_line="RAW SENTINEL", tmax=12.0)],
+                "city_expected_checks": 1, "raw_message": "RAW SENTINEL"}
+    contract = build_structured_visual_weather(evidence, post_type="morning", target_date="2026-12-08")
+    assert "RAW SENTINEL" not in repr(contract)
+    assert set(contract["cities"][0]) == {"city", "date", "wmo_code", "complete", "fresh", "time_aligned",
+                                          "thunder", "weather_source", "weather_age_sec"}
+    assert build_structured_visual_weather(None, post_type="morning", target_date="2026-12-08") is None
+    assert build_structured_visual_weather({"city_checks": "x"}, post_type="morning",
+                                           target_date="2026-12-08") is None
+    ctx = _r4_parse(structured=_r4_structured())
+    decision = image_prompt_cy_scene.build_cyprus_visual_decision(
+        P1C_R4_FORMAT_V2_0812, post_type="morning", visual_context=ctx)
+    assert decision.metadata["sky_source"] == "structured_daily_forecast"
+    assert decision.metadata["structured_weather_status"] == "valid"
+    assert "sky_source" not in decision.metadata["cache_key"]
+    assert "structured_weather_status" not in decision.metadata["cache_key"]
+    assert "primary_weather=mixed" in decision.metadata["cache_key"]
+    legacy = image_prompt_cy_scene.build_cyprus_visual_decision(
+        P1C_R4_FORMAT_V2_0812, post_type="morning", visibility_metadata=P1C_R4_VISIBILITY_0812)
+    assert legacy.metadata["sky_source"] == "text"
+    assert legacy.metadata["structured_weather_status"] == "absent"
+    assert "primary_weather=unknown" in legacy.metadata["cache_key"]
+
+
+def cy_r4_production_derived_chain_from_city_evidence() -> None:
+    """Real post_common city evidence -> contract -> context (production-derived payloads).
+
+    The per-city payloads are synthetic Open-Meteo-shaped fixtures whose daily codes are
+    reconstructed from the 2026-12-08 RAW MESSAGE; Nicosia/Troodos codes are unknown.
+    """
+    import pendulum
+    import post_common
+    from visual_context_cy import build_structured_visual_weather
+
+    tz = pendulum.timezone("Asia/Nicosia")
+    target = pendulum.date(2026, 12, 8)
+
+    def payload(code):
+        hours = [f"2026-12-08T{hour:02d}:00" for hour in range(24)]
+        return {
+            "daily": {"time": ["2026-12-08"], "temperature_2m_max": [12], "temperature_2m_min": [5],
+                      "weathercode": [code], "precipitation_sum": [0.0],
+                      "precipitation_probability_max": [5]},
+            "hourly": {"time": hours, "windspeed_10m": [9.0] * 24, "windgusts_10m": [20.0] * 24,
+                       "winddirection_10m": [250] * 24, "precipitation_probability": [5] * 24,
+                       "weathercode": [0] * 24},
+            "timezone": "Asia/Nicosia",
+            "_vaybometer_weather_meta": {"source": "live", "age_sec": 0},
+        }
+
+    coast = [(city, payload(code)) for city, code in _P1C_R4_COAST_CODES]
+    inland = [("Nicosia", payload(None)), ("Troodos", payload(None))]
+    evidence = {"city_checks": [], "city_expected_checks": len(coast) * 2 + len(inland)}
+    for city, wm in coast + inland + coast:  # build_message morning order
+        evidence["city_checks"].append(post_common._cyprus_city_forecast_evidence(city, wm, tz, target))
+    assert [c["wmo_code"] for c in evidence["city_checks"][:6]] == [2, 2, 1, 2, None, None]
+    contract = build_structured_visual_weather(evidence, post_type="morning", target_date="2026-12-08")
+    contract["expected_city_reads"] = _r4_expected_reads()
+    ctx = _r4_parse(structured=contract)
+    assert ctx.primary_weather == "mixed" and ctx.structured_weather_status == "valid", (
+        ctx.evidence["structured_weather"])
+    # Hourly code 0 everywhere is ignored: the daily target-day codes decide.
+    assert all(c["thunder"] is False for c in evidence["city_checks"])
+    # A stale provider cache makes the same chain fail closed.
+    for city, wm in coast:
+        wm["_vaybometer_weather_meta"] = {"source": "cache_stale", "age_sec": 9000}
+    stale = {"city_checks": [post_common._cyprus_city_forecast_evidence(city, wm, tz, target)
+                             for city, wm in coast + inland + coast],
+             "city_expected_checks": evidence["city_expected_checks"]}
+    stale_contract = build_structured_visual_weather(stale, post_type="morning", target_date="2026-12-08")
+    stale_contract["expected_city_reads"] = _r4_expected_reads()
+    ctx = _r4_parse(structured=stale_contract)
+    assert ctx.primary_weather == "unknown"
+    assert ctx.structured_weather_status == "insufficient_incomplete_or_stale"
+
+
+# ---------------------------------------------------------------------------
+# P1-C R4.1 targeted repair: WMO sky semantics, mandatory city set and read
+# multiplicity, fail-closed conflicts. Each test exercises behaviour that the
+# R4 candidate got wrong (not only an import/API difference).
+# ---------------------------------------------------------------------------
+def _r41_coast(code_by_city):
+    return tuple((city, code_by_city.get(city, code)) for city, code in _P1C_R4_COAST_CODES)
+
+
+def cy_r41_wmo2_on_every_coastal_city_is_partly_cloudy_not_overcast() -> None:
+    from curated_fallback_cy import scenario_for_context
+
+    structured = _r4_structured(coast=tuple((city, 2) for city, _ in _P1C_R4_COAST_CODES))
+    ctx = _r4_parse(structured=structured)
+    assert ctx.structured_weather_status == "valid"
+    assert ctx.primary_weather == "mixed", ctx.primary_weather  # R4: "cloudy" (overcast)
+    assert ctx.evidence["structured_weather"]["classes"] == ["partly_cloudy"]
+    assert scenario_for_context(ctx) == "partly_cloudy"
+    decision = image_prompt_cy_scene.build_cyprus_visual_decision(
+        P1C_R4_FORMAT_V2_0812, post_type="morning", visual_context=ctx)
+    assert decision.metadata["cloud_haze_category"] != "cloudy"
+    assert "overcast" not in decision.prompt.lower()
+
+
+def cy_r41_wmo_sky_classes_and_combinations_follow_visual_taxonomy() -> None:
+    from curated_fallback_cy import scenario_for_context
+
+    expected_scenario = {"clear": "clear", "mixed": "partly_cloudy", "cloudy": "overcast"}
+    cases = (
+        ((0, 0, 0, 0), "clear"), ((1, 1, 1, 1), "clear"), ((0, 1, 0, 1), "clear"),
+        ((2, 2, 2, 2), "mixed"), ((3, 3, 3, 3), "cloudy"),
+        ((2, 3, 2, 3), "mixed"), ((3, 3, 3, 2), "mixed"), ((2, 2, 2, 3), "mixed"),
+        ((1, 2, 1, 2), "mixed"), ((0, 3, 0, 3), "mixed"), ((1, 3, 3, 3), "mixed"),
+        ((0, 1, 2, 3), "mixed"), ((2, 2, 1, 2), "mixed"),  # production-derived replay codes
+    )
+    for codes, expected in cases:
+        coast = tuple((city, code) for (city, _), code in zip(_P1C_R4_COAST_CODES, codes))
+        ctx = _r4_parse(structured=_r4_structured(coast=coast))
+        assert ctx.structured_weather_status == "valid", (codes, ctx.structured_weather_status)
+        assert ctx.primary_weather == expected, (codes, ctx.primary_weather)
+        assert scenario_for_context(ctx) == expected_scenario[expected], codes
+
+
+def cy_r41_missing_mandatory_city_is_not_compensated_by_a_duplicate() -> None:
+    # Morning: Larnaca's coastal-row read replaced by a third Limassol read; total count kept.
+    def drop_larnaca(ev):
+        index = max(i for i, check in enumerate(ev["city_checks"]) if check["city"] == "Larnaca")
+        ev["city_checks"][index] = _r4_city("Limassol", 2)
+
+    structured = _r4_structured(mutate=drop_larnaca)
+    assert len(structured["cities"]) == structured["expected_city_checks"] == 10
+    ctx = _r4_parse(structured=structured)
+    assert ctx.primary_weather == "unknown", ctx.primary_weather  # R4: "mixed"
+    assert ctx.structured_weather_status == "city_read_multiplicity_mismatch"
+
+    # Evening: Paralimni missing entirely, Pafos read twice; total count kept.
+    def drop_paralimni(ev):
+        index = next(i for i, check in enumerate(ev["city_checks"]) if check["city"] == "Paralimni")
+        ev["city_checks"][index] = _r4_city("Pafos", 2, "2026-12-09")
+
+    evening_text = "<b>🌅 Кипр завтра (09.12.2026)</b>\n" + _P1C_R4_SEA_LINE + "\n#Кипр #погода"
+    structured = _r4_structured(post_type="evening", target="2026-12-09", mutate=drop_paralimni)
+    ctx = _r4_parse(evening_text, structured, metadata=None, post_type="evening")
+    assert ctx.primary_weather == "unknown" and ctx.structured_weather_status == "city_read_multiplicity_mismatch"
+    # The contract must carry the orchestrator's mandatory set.
+    for reads, status in ((None, "missing_expected_city_reads"), ({}, "missing_expected_city_reads"),
+                          (dict(_r4_expected_reads(), Atlantis=1), "invalid_expected_city_reads"),
+                          (dict(_r4_expected_reads(), Limassol=0), "invalid_expected_city_reads")):
+        ctx = _r4_parse(structured=dict(_r4_structured(), expected_city_reads=reads))
+        assert ctx.primary_weather == "unknown" and ctx.structured_weather_status == status, (reads, status)
+
+
+def cy_r41_wrong_read_multiplicity_fails_closed() -> None:
+    # Ten records as expected, but Larnaca read once and Nicosia read twice.
+    def shift_reads(ev):
+        index = max(i for i, check in enumerate(ev["city_checks"]) if check["city"] == "Larnaca")
+        ev["city_checks"][index] = _r4_unknown_city("Nicosia")
+
+    structured = _r4_structured(mutate=shift_reads)
+    assert len(structured["cities"]) == 10
+    ctx = _r4_parse(structured=structured)
+    assert ctx.primary_weather == "unknown", ctx.primary_weather  # R4: "mixed"
+    assert ctx.structured_weather_status == "city_read_multiplicity_mismatch"
+    # The evening contract read twice per coastal city is equally wrong.
+    evening_text = "<b>🌅 Кипр завтра (09.12.2026)</b>\n" + _P1C_R4_SEA_LINE + "\n#Кипр #погода"
+    doubled = _r4_structured(post_type="morning", target="2026-12-09")
+    doubled = dict(doubled, post_type="evening", expected_city_reads=_r4_expected_reads("evening"),
+                   expected_city_checks=len(doubled["cities"]))
+    ctx = _r4_parse(evening_text, doubled, metadata=None, post_type="evening")
+    assert ctx.primary_weather == "unknown" and ctx.structured_weather_status in {
+        "invalid_expected_city_reads", "city_read_multiplicity_mismatch"}
+
+
+def cy_r41_structured_text_contradiction_fails_closed() -> None:
+    clear = _r4_structured(coast=tuple((city, 0) for city, _ in _P1C_R4_COAST_CODES))
+    overcast = _r4_structured(coast=tuple((city, 3) for city, _ in _P1C_R4_COAST_CODES))
+    rows = {
+        "overcast": "Лимассол: 12/8 °C • ☁️ пасмурно • 💨 2.5 м/с",
+        "clear": "Пафос: 12/8 °C • ☀️ ясно • 💨 2.3 м/с",
+        "partly": "Ларнака: 11/4 °C • ⛅ переменная облачность • 💨 6.5 м/с",
+    }
+
+    def text_with(row):
+        return P1C_R4_FORMAT_V2_0812.replace(_P1C_R4_SEA_LINE, _P1C_R4_SEA_LINE + "\n" + row)
+
+    for structured, row, r4_wrong in ((clear, rows["overcast"], "clear"), (overcast, rows["clear"], "cloudy"),
+                                      (clear, rows["partly"], "clear")):
+        ctx = _r4_parse(text_with(row), structured)
+        assert ctx.primary_weather == "unknown", (row, ctx.primary_weather, r4_wrong)
+        assert ctx.structured_weather_status == "conflict_with_text", ctx.structured_weather_status
+        assert ctx.sky_source == "none"
+    # Consistent factual rows (the city rows are rendered from the same WMO codes) stay valid.
+    ctx = _r4_parse(text_with(rows["partly"]), _r4_structured())
+    assert ctx.structured_weather_status == "valid" and ctx.primary_weather == "mixed"
+    ctx = _r4_parse(text_with("Лимассол: 12/3 °C • облачно • 💨 2.5 м/с"), _r4_structured())
+    assert ctx.structured_weather_status == "valid"  # unspecified cloud fits WMO 2
+    # Two contradictory rows for the same city are ambiguous: fail closed.
+    both = text_with(rows["overcast"] + "\nЛимассол: 12/8 °C • ☀️ ясно")
+    assert _r4_parse(both, clear).structured_weather_status == "conflict_with_text"
+    # Editorial lines without a city never create a conflict.
+    editorial = P1C_R4_FORMAT_V2_0812.replace("✅ План:", "💬 По ощущениям дня: пасмурно и солнечно.\n✅ План:")
+    assert _r4_parse(editorial, clear).primary_weather == "clear"
+
+
+def cy_r41_rejected_contract_never_keeps_a_positive_editorial_sky() -> None:
+    sunny = P1C_R4_FORMAT_V2_0812.replace("✅ План:", "💬 По ощущениям дня: солнечно и ясно.\n✅ План:")
+    legacy = _r4_parse(sunny)
+    assert legacy.primary_weather == "clear"  # legacy text-only behaviour (no contract) is unchanged
+
+    def first(**values):
+        return lambda ev: ev["city_checks"][0].update(values)
+
+    clear = _r4_structured(coast=tuple((city, 0) for city, _ in _P1C_R4_COAST_CODES))
+    rejected = {
+        "insufficient_incomplete_or_stale": _r4_structured(mutate=first(fresh=False)),
+        "stale_cache": _r4_structured(mutate=first(weather_source="cache_stale")),
+        "thunder_or_unknown_thunder": _r4_structured(mutate=first(thunder=True)),
+        "non_sky_condition": _r4_structured(mutate=first(wmo_code=61)),
+        "target_date_mismatch": _r4_structured(target="2026-12-09"),
+        "contradictory_city_reads": _r4_structured(mutate=lambda ev: ev["city_checks"][6].update(wmo_code=0)),
+    }
+    for name, structured in rejected.items():
+        ctx = _r4_parse(sunny, structured)
+        assert ctx.primary_weather == "unknown", (name, ctx.primary_weather)  # R4: "clear"
+        assert ctx.sky_source == "none" and ctx.evidence["structured_weather"]["text_sky_suppressed"] == "clear"
+    # Unapplied (reduced visibility / timed haze) contracts do not leave editorial clarity either.
+    hazy = dict(P1C_R4_VISIBILITY_0812, condition="reduced_visibility")
+    ctx = _r4_parse(sunny, clear, metadata=hazy)
+    assert ctx.primary_weather == "unknown" and ctx.structured_weather_status == "not_applied:reduced_visibility"
+    timed = sunny.replace(_P1C_R4_SEA_LINE, _P1C_R4_SEA_LINE + "\n🌫 Лимассол: утром местами дымка.")
+    ctx = _r4_parse(timed, clear)
+    assert ctx.primary_weather == "unknown"
+    # Higher-priority weather from the text is never suppressed.
+    rain = sunny.replace(_P1C_R4_SEA_LINE, _P1C_R4_SEA_LINE + "\nЛимассол: 12/8 °C • 🌧 дождь")
+    ctx = _r4_parse(rain, rejected["insufficient_incomplete_or_stale"])
+    assert ctx.primary_weather == "rain" and ctx.actual_precipitation
+
 TESTS = [
     cy_morning_clear_high_uv,
     cy_morning_dust_haze,
@@ -1900,6 +2423,21 @@ TESTS = [
     cy_metadata_macro_matches_selected_scene,
     cy_cooldown_inputs_include_blocked_macro_families,
     cy_macro_fields_are_absent_from_the_ordered_cache_key,
+    cy_r4_production_replay_cloudiness_survives_format_v2,
+    cy_r4_structured_sky_is_independent_of_editorial_text,
+    cy_r4_incomplete_contradictory_stale_or_misdated_stays_unknown,
+    cy_r4_haze_and_reduced_visibility_never_become_false_clear,
+    cy_r4_precipitation_thunder_and_heat_keep_priority,
+    cy_r4_geography_is_scene_consistent,
+    cy_r4_morning_evening_and_recovery_temporal_integrity,
+    cy_r4_contract_is_minimal_and_diagnostics_stay_out_of_cache_key,
+    cy_r4_production_derived_chain_from_city_evidence,
+    cy_r41_wmo2_on_every_coastal_city_is_partly_cloudy_not_overcast,
+    cy_r41_wmo_sky_classes_and_combinations_follow_visual_taxonomy,
+    cy_r41_missing_mandatory_city_is_not_compensated_by_a_duplicate,
+    cy_r41_wrong_read_multiplicity_fails_closed,
+    cy_r41_structured_text_contradiction_fails_closed,
+    cy_r41_rejected_contract_never_keeps_a_positive_editorial_sky,
 ]
 
 

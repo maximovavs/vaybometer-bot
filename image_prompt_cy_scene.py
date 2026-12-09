@@ -329,12 +329,14 @@ def build_visual_context_cy(
     *,
     post_type: str = "evening",
     visibility_metadata: Mapping[str, Any] | None = None,
+    structured_weather: Mapping[str, Any] | None = None,
 ) -> VisualContextCY:
     """Compatibility-named deterministic context step for the scene pipeline."""
     return parse_visual_context_cy(
         final_format_v2_message,
         post_type=post_type,
         visibility_metadata=visibility_metadata,
+        structured_weather=structured_weather,
     )
 
 
@@ -1241,6 +1243,9 @@ def _visual_cache_metadata(
         "lunar_illumination": lunar_illumination,
         "variation_attempt": str(variation_attempt),
         "region": "cyprus",
+        # P1-C R4 diagnostics only; deliberately outside the cache/dedup key.
+        "sky_source": str(getattr(ctx, "sky_source", "text")),
+        "structured_weather_status": str(getattr(ctx, "structured_weather_status", "absent")),
     }
     ordered = (
         "region",

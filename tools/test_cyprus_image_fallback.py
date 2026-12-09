@@ -3240,6 +3240,112 @@ def curated_rotation_uses_ack_order_without_reordering_dedup_history() -> None:
     assert select_asset(ctx, target_date=day, post_type="morning")[1] == baseline
 
 
+
+def structured_visual_weather_reaches_canonical_context() -> None:
+    """P1-C R4: the orchestrator feeds the structured target-day forecast to the
+    canonical context; without it the production-derived post stays unknown."""
+    from unittest.mock import patch
+    import curated_fallback_cy
+    import weather
+
+    tests_dir = str(ROOT / "tools")
+    if tests_dir not in sys.path:
+        sys.path.insert(0, tests_dir)
+    import test_visual_cy as visual_tests  # production-derived fixture (not production evidence)
+
+    text = visual_tests.P1C_R4_FORMAT_V2_0812
+    structured = visual_tests._r4_structured()
+    captured: list[object] = []
+
+    class _StopAfterContext(Exception):
+        pass
+
+    real_scenario = curated_fallback_cy.scenario_for_context
+
+    def spy(ctx):
+        captured.append(ctx)
+        if getattr(ctx, "structured_weather_status", "absent") == "valid":
+            raise _StopAfterContext("stop before any provider work")
+        return real_scenario(ctx)
+
+    with (
+        patch.object(weather, "load_cyprus_visibility_diagnostics",
+                     return_value=dict(visual_tests.P1C_R4_VISIBILITY_0812)),
+        patch.object(curated_fallback_cy, "scenario_for_context", side_effect=spy),
+        patch.object(cyprus_visual_dedup, "ensure_pillow_for_visual_dedup", return_value=True),
+        patch.object(cyprus_visual_dedup, "load_cyprus_visual_history", return_value=[]),
+        patch.object(cyprus_visual_dedup, "load_cyprus_visual_reference_history", return_value=[]),
+        patch.object(cyprus_visual_dedup, "record_cyprus_visual_publication") as history,
+        patch.object(cyprus_image_recovery, "load_provider_health", return_value={"providers": {}}),
+        patch.object(imagegen, "generate_astro_image_outcome_with_exclusions",
+                     side_effect=AssertionError("provider called")) as provider,
+        patch.object(cyprus_image_recovery, "render_local_informative_cover",
+                     side_effect=AssertionError("renderer called")) as renderer,
+        patch.object(cyprus_provider_image_qa, "evaluate_cyprus_provider_image_qa",
+                     side_effect=AssertionError("QA called")) as qa,
+        patch.object(safe_module, "Bot", side_effect=AssertionError("Telegram called")) as bot,
+        patch.object(safe_module, "TOKEN", "fixture-token"),
+        patch.object(safe_module, "_cy_is_production_image_send", return_value=True),
+        patch.object(safe_module, "_cy_write_image_delivery_receipt") as receipt,
+        patch.object(safe_module, "_cy_write_image_diagnostics") as diagnostics,
+        patch.object(safe_module, "is_valid_cy_image_receipt", return_value=False),
+        patch.object(safe_module, "cy_image_delivery_state", return_value=""),
+        patch.object(safe_module, "has_valid_cy_text_delivery", return_value=True),
+    ):
+        # Production behaviour (no structured context): skipped, zero provider calls.
+        result = asyncio.run(safe_module._build_safe_test_image(
+            text, "morning", generate_image=True, send_image_to_test=False,
+            send_image_to_chat=True, image_chat_id=777, provider_semantic_qa_evaluator=None,
+        ))
+        assert result["result"] == "skipped_unknown_weather", result
+        assert result["backend_call_count"] == 0
+        metadata = diagnostics.call_args.kwargs["prompt_metadata"]
+        assert metadata["primary_weather"] == "unknown"
+        assert metadata["structured_weather_status"] == "absent"
+        assert captured and captured[-1].primary_weather == "unknown"
+        # Same post with the structured forecast: the canonical context is no longer unknown.
+        asyncio.run(safe_module._build_safe_test_image(
+            text, "morning", generate_image=True, send_image_to_test=False,
+            send_image_to_chat=True, image_chat_id=777, provider_semantic_qa_evaluator=None,
+            structured_visual_weather=structured,
+        ))
+        ctx = captured[-1]
+        assert ctx.primary_weather == "mixed" and ctx.sky_source == "structured_daily_forecast"
+        assert ctx.weather_code == 0  # the single hourly code is carried, not used for sky
+        for guard in (provider, renderer, qa, bot, receipt, history):
+            guard.assert_not_called()
+
+    # The orchestrator helper derives the target date from the post type only.
+    evidence = {"city_checks": [visual_tests._r4_city("Limassol", 2, "2026-12-08")],
+                "city_expected_checks": 1}
+    class _Day:  # duck-typed local date; the helper only needs add()/to_date_string()
+        def __init__(self, value: dt.date) -> None:
+            self.value = value
+
+        def add(self, *, days: int) -> "_Day":
+            return _Day(self.value + dt.timedelta(days=days))
+
+        def to_date_string(self) -> str:
+            return self.value.isoformat()
+
+    base = _Day(dt.date(2026, 12, 8))
+    morning = safe_module._cy_structured_visual_weather(evidence, "morning", base)
+    evening = safe_module._cy_structured_visual_weather(evidence, "evening", base)
+    assert morning["target_date"] == "2026-12-08" and morning["post_type"] == "morning"
+    assert evening["target_date"] == "2026-12-09" and evening["post_type"] == "evening"
+    # P1-C R4.1: the orchestrator supplies the mandatory city set with read multiplicity.
+    assert morning["expected_city_reads"] == {"Limassol": 2, "Pafos": 2, "Paralimni": 2, "Larnaca": 2,
+                                              "Nicosia": 1, "Troodos": 1}
+    assert evening["expected_city_reads"] == {"Limassol": 1, "Pafos": 1, "Paralimni": 1, "Larnaca": 1,
+                                              "Nicosia": 1, "Troodos": 1}
+    assert safe_module._cy_structured_visual_weather(evidence, "weekly", base) is None
+    assert safe_module._cy_structured_visual_weather({}, "morning", base) is None
+    assert safe_module._cy_structured_visual_weather(evidence, "morning", "not-a-date") is None
+    source = inspect.getsource(safe_module.main)
+    assert "_cy_structured_visual_weather(weather_evidence, mode, base_date)" in source
+    assert "structured_visual_weather=structured_visual_weather" in source
+
+
 def main() -> None:
     checks = (
         curated_rotation_retains_later_forecast_on_delayed_recovery,
@@ -3254,6 +3360,7 @@ def main() -> None:
         haze_provider_success_and_failure_without_unsafe_fallback,
         unknown_weather_truth_and_curated_routes,
         unknown_weather_skips_generation_without_delivery,
+        structured_visual_weather_reaches_canonical_context,
         provider_semantic_qa_structured_verdicts_are_deterministic,
         provider_semantic_qa_fenced_json_sdk_contract,
         provider_semantic_qa_json_decode_diagnostics_are_bounded_and_classified,

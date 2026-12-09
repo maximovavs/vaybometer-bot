@@ -350,6 +350,27 @@ class WeatherSafetyR6(unittest.TestCase):
         self.assertTrue(result['thunder'])
         self.assertFalse(result['complete'])
 
+    def test_r4_city_evidence_exposes_only_valid_daily_code_and_provenance(self):
+        # P1-C R4 structured visual weather: the target-day daily code and its provenance.
+        good = self._city(daily={'weathercode': [2]})
+        self.assertEqual((good['wmo_code'], good['weather_source'], good['weather_age_sec']),
+                         (2, 'live', 0))
+        self.assertTrue(good['complete'] and good['fresh'])
+        cases = (
+            ({'daily': {'weathercode': [None]}}, None),
+            ({'daily': {'weathercode': [73]}}, None),       # unsupported code is never exposed
+            ({'daily': {'weathercode': [True]}}, None),     # bool is not a WMO code
+            ({'daily': {'weathercode': [2.5]}}, None),      # non-integral float rejected
+        )
+        for changed, code in cases:
+            with self.subTest(changed=changed):
+                self.assertEqual(self._city(**changed)['wmo_code'], code)
+        stale = self._city(_vaybometer_weather_meta={'source': 'cache_stale', 'age_sec': 5000})
+        self.assertEqual((stale['weather_source'], stale['weather_age_sec'], stale['fresh']),
+                         ('cache_stale', None, False))
+        thunder = self._city(daily={'weathercode': [95]})
+        self.assertTrue(thunder['thunder'])
+
     def test_r6_rating_requires_every_city_and_both_coastal_reads(self):
         good = dict(region_wmo_known=True, uv_known=True, wind_known=True,
                     gust_known=True, air_known=True, weather_source='live',
