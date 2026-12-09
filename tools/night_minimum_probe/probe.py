@@ -351,11 +351,136 @@ def coverage(body,station,window):
             except (KeyError,ValueError,TypeError,AttributeError,IndexError): skipped+=1
     return {'series':out,'unsupported_series':skipped,'schema_status':'CANDIDATE' if out else 'NO_SUPPORTED_SERIES','night_minimum_c':None}
 
+def _dom_scalar(node, tag, *, required=True):
+    """Direct, single-valued element only; never choose among duplicate values."""
+    matches = node.findall(tag)
+    if len(matches) > 1 or (matches and (matches[0].attrib or len(matches[0]))):
+        raise ValueError('DOM_AMBIGUOUS_SCALAR')
+    value = (matches[0].text or '').strip() if matches else ''
+    if required and not value:
+        raise ValueError('DOM_REQUIRED_SCALAR_MISSING')
+    return value or None
+
+
+def _dom_child_tags(node, allowed):
+    if any(child.tag not in allowed for child in node):
+        raise ValueError('DOM_UNREVIEWED_STRUCTURE')
+
+
+def _dom_local_time(value):
+    # The observed label is local wall time, NOT a verified time zone or UTC offset.
+    # Preserve the recognized text; never resolve a DST fold/gap or infer freshness.
+    out = {'source_text': None, 'observation_time_utc': None,
+           'time_status': 'MISSING_OR_INVALID', 'dst_status': 'UNRESOLVED'}
+    if value and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \(Local Time\)', value):
+        try:
+            dt.datetime.strptime(value, '%Y-%m-%d %H:%M (Local Time)')
+        except ValueError:
+            return out
+        out.update(source_text=value, time_status='LOCAL_TIME_OFFSET_UNVERIFIED')
+    return out
+
+
+def _dom_element_snapshot(root):
+    """Adapter for the observed DoM AWS element layout, not a general XML/XSD parser.
+
+    Source: Cyprus Department of Meteorology, dataset 405, CC BY 4.0.
+    Catalog membership is a structural join only, not verified station geography.
+    The existing documented-station output scope is retained; catalog/group totals
+    describe all structurally matched codes. No numerical measurements are emitted.
+    """
+    if root.tag != 'meteorology' or any(n.attrib or '}' in n.tag for n in root.iter()):
+        raise ValueError('DOM_UNREVIEWED_STRUCTURE')
+    _dom_child_tags(root, {'copyright', 'stations', 'observations'})
+    catalogs = root.findall('stations')
+    if len(catalogs) != 1:
+        raise ValueError('DOM_AMBIGUOUS_CATALOG')
+    _dom_child_tags(catalogs[0], {'station'})
+    catalog = set()
+    folded = set()
+    for station in catalogs[0]:
+        _dom_child_tags(station, {'station_code', 'station_latitude', 'station_longitude'})
+        sid = _dom_scalar(station, 'station_code')
+        if not ID.fullmatch(sid) or sid.casefold() in folded:
+            raise ValueError('DOM_AMBIGUOUS_STATION_ID')
+        lat = number(float(_dom_scalar(station, 'station_latitude')))
+        lon = number(float(_dom_scalar(station, 'station_longitude')))
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError('DOM_INVALID_COORDINATE')
+        catalog.add(sid)
+        folded.add(sid.casefold())
+    if not catalog:
+        raise ValueError('DOM_EMPTY_CATALOG')
+
+    matched = set()
+    counts = {}
+    units = {}
+    values = {}
+    times = {}
+    time_elements = 0
+    temperatures = ('Air Temperature (1.2m)', 'Air Temperature (5cm)')
+    for group in root.findall('observations'):
+        _dom_child_tags(group, {'station_code', 'date_time', 'observation'})
+        sid = _dom_scalar(group, 'station_code')
+        if sid not in catalog or sid in matched:
+            raise ValueError('DOM_UNMATCHED_OR_DUPLICATE_GROUP')
+        matched.add(sid)
+        local_time = _dom_local_time(_dom_scalar(group, 'date_time', required=False))
+        time_elements += int(group.find('date_time') is not None)
+        names = set()
+        selected = sid in DOM_STATIONS
+        if selected:
+            counts[sid], units[sid], values[sid], times[sid] = [], {}, {}, local_time
+        for observation in group.findall('observation'):
+            _dom_child_tags(observation, {'observation_name', 'observation_value', 'observation_unit'})
+            name = _dom_scalar(observation, 'observation_name')
+            if name in names:
+                raise ValueError('DOM_DUPLICATE_OBSERVATION')
+            names.add(name)
+            unit = _dom_scalar(observation, 'observation_unit', required=False)
+            raw = _dom_scalar(observation, 'observation_value', required=False)
+            if not selected or name not in DOM_FIELDS:
+                continue
+            counts[sid].append(name)
+            expected_unit = DOM_FIELDS[name][0]
+            # Exact observed alias, scoped to DoM's documented temperature fields.
+            # Do not change global temp_c(), or accept a misspelling for other fields.
+            unit_ok = unit == expected_unit or (expected_unit == 'C' and unit == 'Celcius')
+            units[sid][name] = 'MATCHES_DOCUMENTATION' if unit_ok else 'MISSING_OR_UNVERIFIED'
+            try:
+                numeric = number(float(raw))
+                if expected_unit == 'C' and unit_ok:
+                    temp_c(numeric, 'C')
+                values[sid][name] = 'FINITE_NUMERIC_CANDIDATE'
+            except (TypeError, ValueError, OverflowError):
+                values[sid][name] = 'MISSING_OR_INVALID'
+    # A missing group/field is missing evidence, not a zero or an inferred sample.
+    return {'stations_found': sorted(counts),
+            'documented_fields_by_station': {s: sorted(fields) for s, fields in sorted(counts.items())},
+            'timestamp_attribute_candidates': 0, 'timestamp_element_candidates': time_elements,
+            'observation_time_by_station': times, 'unit_candidates': units, 'value_candidates': values,
+            'catalog_station_count': len(catalog), 'matched_observation_group_count': len(matched),
+            'catalog_without_observations_count': len(catalog - matched),
+            'documented_catalog_stations_without_observations': sorted((catalog - matched) & set(DOM_STATIONS)),
+            'missing_temperature_fields_by_station': {s: [f for f in temperatures if f not in fields]
+                                                      for s, fields in sorted(counts.items())},
+            'documented_sensor_heights_m': {k: v[1] for k, v in DOM_FIELDS.items()},
+            'schema_status': 'STRUCTURE_CANDIDATE' if matched else 'SCHEMA_UNRECOGNIZED',
+            'schema_variant': 'DOM_AWS_ELEMENT_BASED', 'station_identity_status': 'CATALOG_CODE_MATCH_ONLY',
+            'unit_and_height_status': 'DOCUMENTATION_ONLY', 'daily_minimum_interval': 'UNVERIFIED',
+            'night_minimum_c': None, 'road_ice_status': 'UNKNOWN', 'snapshot_only': True,
+            'qc_status': 'PRELIMINARY', 'publication_eligible': False}
+
+
 def dom_snapshot(body):
+    if len(body) > MAX_BODY: raise ValueError('BODY_LIMIT')
     # Do not parse arbitrary DTD/entity definitions or unsupported encodings.
     text=body.decode('utf-8-sig'); upper=text.upper()
     if '\x00' in text or '<!DOCTYPE' in upper or '<!ENTITY' in upper: raise ValueError('XML policy')
     root=ET.fromstring(text)
+    if root.tag.rsplit('}', 1)[-1] == 'meteorology':
+        return _dom_element_snapshot(root)
+    # Legacy attribute-based candidate retained for the existing diagnostic contract.
     # Documentation names fields, but does not publish a full XSD. Inspect only known identifiers.
     counts={s:set() for s in DOM_STATIONS}; seen=set(); timestamp_candidates=0; unit_candidates={}; value_candidates={}
     for node in root.iter():
@@ -376,7 +501,7 @@ def dom_snapshot(body):
                     value_candidates.setdefault(sid,{})[name]='FINITE_NUMERIC_CANDIDATE'
                 except (TypeError,ValueError):value_candidates.setdefault(sid,{})[name]='MISSING_OR_INVALID'
     # Snapshot only; daily minimum aggregation boundaries undocumented, no inferred values.
-    return {'stations_found':sorted(seen),'documented_fields_by_station':{s:sorted(counts[s]) for s in sorted(seen)},'timestamp_attribute_candidates':timestamp_candidates,'unit_candidates':unit_candidates,'value_candidates':value_candidates,'documented_sensor_heights_m':{k:v[1] for k,v in DOM_FIELDS.items()},'schema_status':'STRUCTURE_CANDIDATE' if seen else 'SCHEMA_UNRECOGNIZED','unit_and_height_status':'DOCUMENTATION_ONLY','daily_minimum_interval':'UNVERIFIED','night_minimum_c':None,'snapshot_only':True,'qc_status':'PRELIMINARY'}
+    return {'stations_found':sorted(seen),'documented_fields_by_station':{s:sorted(counts[s]) for s in sorted(seen)},'timestamp_attribute_candidates':timestamp_candidates,'unit_candidates':unit_candidates,'value_candidates':value_candidates,'documented_sensor_heights_m':{k:v[1] for k,v in DOM_FIELDS.items()},'schema_status':'STRUCTURE_CANDIDATE' if seen else 'SCHEMA_UNRECOGNIZED','unit_and_height_status':'DOCUMENTATION_ONLY','daily_minimum_interval':'UNVERIFIED','night_minimum_c':None,'snapshot_only':True,'qc_status':'PRELIMINARY','schema_variant':'LEGACY_ATTRIBUTE_CANDIDATE','road_ice_status':'UNKNOWN','publication_eligible':False}
 
 def metar(body,window):
     d=decode(body)
