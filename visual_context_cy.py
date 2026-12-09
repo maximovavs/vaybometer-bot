@@ -63,10 +63,19 @@ _GUST_RE = re.compile(rf"(?:порыв\w*|gust\w*)\D{{0,18}}({_NUMBER})\s*(м/с
 _HUMIDITY_RE = re.compile(rf"(?:влажност\w*|humidity)\D{{0,15}}({_NUMBER})\s*%", re.I)
 _UV_RE = re.compile(rf"(?:уф(?:-индекс)?|uv(?:\s*index)?)\D{{0,12}}({_NUMBER})", re.I)
 _AQI_RE = re.compile(rf"\baqi\b\D{{0,12}}({_NUMBER})", re.I)
+# Do not cross punctuation or unrelated weather fields from a sea mention to
+# a temperature. The label must belong to the numeric value/range itself.
 _SEA_TEMP_RE = re.compile(
-    rf"(?:море|вода|температура воды|sea)\D{{0,25}}({_NUMBER})\s*°", re.I
+    rf"(?<!\w)(?:(?:море|sea)(?:\s+у\s+[а-яёa-z-]+)?\s*[:=]?\s*"
+    rf"(?:(?:средняя\s+)?(?:вода|температура\s+воды)\s*[:=]?\s*)?"
+    rf"|(?:температура\s+воды|(?:средняя\s+)?вода)\s*[:=]?\s*)"
+    rf"({_NUMBER})(?:\s*(?:°\s*[cс]?)?\s*[–—-]\s*({_NUMBER}))?\s*°\s*[cс]?",
+    re.I,
 )
-_SEA_EMOJI_TEMP_RE = re.compile(rf"🌊\s*({_NUMBER})\s*°?\s*[cс]?", re.I)
+_SEA_EMOJI_TEMP_RE = re.compile(
+    rf"(?:^|(?<=•))\s*🌊\s*({_NUMBER})(?:\s*[–—-]\s*({_NUMBER}))?"
+    rf"(?:\s*°\s*[cс]?)?(?=\s*(?:[.;]|•|$))", re.I,
+)
 _STORM_NEGATION_RE = re.compile(
     r"шторм\w*\s+не\s+ожида|без\s+шторма|штормов\w*\s+предупрежден\w*\s+нет|риск\s+шторма\s+низк",
     re.I,
@@ -427,6 +436,88 @@ def _number(value: str) -> float:
     return float(value.replace(",", "."))
 
 
+# Temperature facts have their own domain; do not promote SST or point-time
+# observations to the representative daily air maximum.
+_SEA_ONLY_TEMP_LINE_RE = re.compile(
+    r"^(?:🌊\s*)?(?:море\b|температура\s+воды\b|вода\b|sea\b)", re.I
+)
+_NON_DAY_TEMP_RE = re.compile(
+    r"\b(?:сейчас|текущ\w*\s+температур\w*|ощуща\w*|точк[аи]\s+росы|"
+    r"dew\s+point|feels\s+like|current\s+temperature|observed\s+temperature|"
+    r"ночн\w*\s+температур\w*|ночной\s+минимум)\b|"
+    rf"\b(?:утром|вечером|ночью)\s*(?:до\s*)?{_NUMBER}\s*°",
+    re.I,
+)
+_DAY_SUMMARY_PREFIX_RE = re.compile(r"^(?:🌡️?\s*)?теплее всего\b", re.I)
+_DAY_SUMMARY_RE = re.compile(
+    rf"^(?:🌡️?\s*)?теплее всего\s*[—–-]\s*([^()]+?)\s*\(({_NUMBER})\s*°\s*[cс]?\)"
+    rf"(?:\s*,\s*прохладнее\s*[—–-]\s*([^()]+?)\s*\(({_NUMBER})\s*°\s*[cс]?\))?"
+    rf"(?:\s*\(диапазон\s+({_NUMBER})\s*[–—-]\s*({_NUMBER})\s*°\s*[cс]?\))?\s*\.?$",
+    re.I,
+)
+
+
+def _split_visual_temperature_sources(line: str) -> tuple[str, list[float]]:
+    """Mask only temperature parsing input; keep the original weather/sea cues."""
+    air_line = line
+    waters: list[float] = []
+    # Mask complete labelled values/ranges, never an unrelated coastal mention.
+    for pattern in (_SEA_TEMP_RE, _SEA_EMOJI_TEMP_RE):
+        def mask(match: re.Match[str]) -> str:
+            waters.extend(_number(value) for value in match.groups() if value is not None)
+            return " " * len(match.group(0))
+        air_line = pattern.sub(mask, air_line)
+    if _SEA_ONLY_TEMP_LINE_RE.match(line) or line.startswith("🌫 Видимость:"):
+        return "", waters
+    # Explicit observation/apparent/night-only values do not establish a daily
+    # maximum. Keep other independently delimited forecast fields on the row.
+    air_line = " • ".join(
+        part for part in re.split(r"[•;]", air_line) if not _NON_DAY_TEMP_RE.search(part)
+    ).strip()
+    return air_line, waters
+
+
+# The canonical post spells Troodos «Тродос»; the shared alias table keeps «Троодос».
+# Normalise only inside the temperature summary, without widening shared geography.
+_DAY_SUMMARY_CITY_SPELLINGS = {"тродос": "troodos"}
+
+
+def _daily_summary_city_key(name: str) -> Optional[str]:
+    key = _structured_city_key(name)
+    if key is not None:
+        return key
+    return _DAY_SUMMARY_CITY_SPELLINGS.get(str(name or "").strip().lower())
+
+
+def _daily_summary_air_facts(line: str) -> Optional[list[tuple[str, float]]]:
+    """Canonical extrema summary is derived from named target-day city maxima.
+
+    None means this is not that summary; [] means malformed/ambiguous summary.
+    """
+    if not _DAY_SUMMARY_PREFIX_RE.match(line):
+        return None
+    match = _DAY_SUMMARY_RE.fullmatch(line)
+    if match is None:
+        return []
+    warm_name, warm_raw, cool_name, cool_raw, low_raw, high_raw = match.groups()
+    warm_city = _daily_summary_city_key(warm_name)
+    if warm_city is None:
+        return []
+    warm = _number(warm_raw)
+    facts = [(warm_city, warm)]
+    if cool_name is not None:
+        cool_city = _daily_summary_city_key(cool_name)
+        cool = _number(cool_raw)
+        if cool_city is None or cool > warm or (cool_city == warm_city and cool != warm):
+            return []
+        facts.append((cool_city, cool))
+    if low_raw is not None and (
+        cool_raw is None or _number(low_raw) != _number(cool_raw) or _number(high_raw) != warm
+    ):
+        return []
+    return facts
+
+
 def _to_ms(value: str, unit: str) -> float:
     result = _number(value)
     return result / 3.6 if unit.lower() == "км/ч" else result
@@ -769,38 +860,59 @@ def parse_visual_context_cy(
             coastal_lines.append(line)
             evidence["coastal_lines"].append(line)
 
-        day_night_values: list[float] = []
-        for match in _DAY_NIGHT_TEMP_RE.finditer(line):
-            pair = [_number(match.group(1)), _number(match.group(2))]
-            day_night_values.extend(pair)
-            evidence["temp_candidates"].append({"line": line, "values": pair})
-            if cities:
-                for city in cities:
-                    city_day_temps[city] = max(city_day_temps.get(city, pair[0]), pair[0])
-            if is_coastal:
-                coastal_day_temps.append(pair[0])
-        range_values: list[float] = []
-        if not day_night_values:
-            for match in _RANGE_RE.finditer(line):
-                pair = [_number(match.group(1)), _number(match.group(2))]
-                range_values.extend(pair)
-                evidence["temp_candidates"].append({"line": line, "values": pair})
-                if is_coastal:
-                    coastal_day_temps.extend(pair)
-        if day_night_values:
-            temps.extend(day_night_values)
-        elif range_values:
-            temps.extend(range_values)
+        air_line, line_sea_temps = _split_visual_temperature_sources(line)
+        sea_temps.extend(line_sea_temps)
+        summary = _daily_summary_air_facts(air_line)
+        if summary is not None:
+            if summary:
+                values = [value for _, value in summary]
+                temps.extend(values)
+                evidence["temp_candidates"].append({"line": line, "values": values})
+                for city, value in summary:
+                    city_day_temps[city] = max(city_day_temps.get(city, value), value)
+                # An island-wide range is not a coastal range. A coastal
+                # extrema pair is justified only when BOTH named ends are coastal.
+                if len(summary) == 2 and all(city in _COASTAL_CITIES for city, _ in summary):
+                    coastal_day_temps.extend(values)
         else:
-            found_temps = [_number(match.group(1)) for match in _TEMP_RE.finditer(line)]
-            if found_temps:
-                temps.extend(found_temps)
-                evidence["temp_candidates"].append({"line": line, "values": found_temps})
-                if cities:
-                    for city in cities:
-                        city_day_temps[city] = max(city_day_temps.get(city, found_temps[0]), found_temps[0])
-                if is_coastal:
-                    coastal_day_temps.append(found_temps[0])
+            # Keep the legacy forecast grammar, but never assign mixed inland/
+            # coastal geography to a coastal range or multiple values to one city.
+            temp_is_coastal = set(cities) <= _COASTAL_CITIES if cities else is_coastal
+            day_night_matches = list(_DAY_NIGHT_TEMP_RE.finditer(air_line))
+            day_night_values: list[float] = []
+            for match in day_night_matches:
+                pair = [_number(match.group(1)), _number(match.group(2))]
+                if pair[1] > pair[0]:
+                    continue  # invalid max/min pair, not a higher daytime maximum
+                day_night_values.extend(pair)
+                evidence["temp_candidates"].append({"line": line, "values": pair})
+                if len(cities) == 1:
+                    city = cities[0]
+                    city_day_temps[city] = max(city_day_temps.get(city, pair[0]), pair[0])
+                if temp_is_coastal:
+                    coastal_day_temps.append(pair[0])
+            range_values: list[float] = []
+            if not day_night_matches:
+                for match in _RANGE_RE.finditer(air_line):
+                    pair = [_number(match.group(1)), _number(match.group(2))]
+                    range_values.extend(pair)
+                    evidence["temp_candidates"].append({"line": line, "values": pair})
+                    if temp_is_coastal:
+                        coastal_day_temps.extend(pair)
+            if day_night_matches:
+                temps.extend(day_night_values)
+            elif range_values:
+                temps.extend(range_values)
+            else:
+                found_temps = [_number(match.group(1)) for match in _TEMP_RE.finditer(air_line)]
+                if found_temps:
+                    temps.extend(found_temps)
+                    evidence["temp_candidates"].append({"line": line, "values": found_temps})
+                    if len(found_temps) == 1:
+                        for city in cities:
+                            city_day_temps[city] = max(city_day_temps.get(city, found_temps[0]), found_temps[0])
+                    if temp_is_coastal:
+                        coastal_day_temps.extend(found_temps)
 
         for match in _WIND_RE.finditer(line):
             value = _to_ms(match.group(1), match.group(2))
@@ -824,10 +936,6 @@ def parse_visual_context_cy(
             evidence["uv_candidates"].append({"line": line, "values": uv_line_values})
         aqi_values.extend(_number(m.group(1)) for m in _AQI_RE.finditer(line))
 
-        line_sea_temps = [_number(m.group(1)) for m in _SEA_TEMP_RE.finditer(line)]
-        line_sea_temps.extend(_number(m.group(1)) for m in _SEA_EMOJI_TEMP_RE.finditer(line))
-        if line_sea_temps:
-            sea_temps.extend(line_sea_temps)
         if any(word in low for word in _COASTAL_WORDS):
             evidence["sea_lines"].append(line)
             if any(x in low for x in ("волн", "штиль", "спокойн", "бриз", "прибой")):
@@ -1098,6 +1206,8 @@ def parse_visual_context_cy(
     if visibility_condition in {"dense_fog", "fog", "mist"}:
         hazards.append("fog")
     hottest_city_key = max(city_day_temps, key=city_day_temps.get) if city_day_temps else None
+    if hottest_city_key is not None and city_day_temps[hottest_city_key] != temp_max:
+        hottest_city_key = None  # do not label an unmatched island maximum as a city fact
 
     return VisualContextCY(
         post_type=resolved_post_type,

@@ -2346,6 +2346,108 @@ def cy_r41_rejected_contract_never_keeps_a_positive_editorial_sky() -> None:
     ctx = _r4_parse(rain, rejected["insufficient_incomplete_or_stale"])
     assert ctx.primary_weather == "rain" and ctx.actual_precipitation
 
+
+def cy_temperature_production_0712_air_water_and_geography() -> None:
+    # Exact temperature/wind/rain lines from FORMAT_V2 MESSAGE in run 47828393851.
+    # image_result.json recorded primary_fact «ДО 20.2° НА КИПРЕ» for message 2150.
+    text = """<b>🌅 Кипр сегодня (07.12.2026)</b>
+🌡 Теплее всего — Лимассол (15°), прохладнее — Тродос (5°) (диапазон 5–15°).
+💨 Ветер: 1.3 м/с (ЮЮЗ) • порывы до 8 м/с • 🔹 1014 гПа ↑
+🌡 Ощущается: тепло в Лимассол; свежее на Тродосе.
+🌦 Локально: Пафос — дождь
+🌊 Море: средняя вода 20.2°C.
+"""
+    ctx = parse_visual_context_cy(text, post_type="morning")
+    assert (ctx.temp_min, ctx.temp_max, ctx.sea_temp) == (5, 15, 20.2)
+    assert ctx.hottest_city == "Лимассол"
+    assert ctx.coastal_temp_min is None and ctx.coastal_temp_max is None
+    assert ctx.actual_precipitation and ctx.primary_weather == "rain"
+    prompt, _, _ = build_cyprus_scene_prompt_with_metadata(text, post_type="morning")
+    assert "island maximum: 15 C" in prompt and "island maximum: 20.2 C" not in prompt
+    from cyprus_image_recovery import _informative_cover_facts
+    _, cover = _informative_cover_facts(text, post_type="morning", visual_context=ctx)
+    assert cover["primary_fact"] == "🔥 ДО 15° · ЛИМАССОЛ"
+
+
+def cy_temperature_sst_never_becomes_air_or_heat() -> None:
+    for sea in ("🌊 Море: средняя вода 20.2°C.", "🌊 Море: вода 33–34°C.", "🌊 34°C"):
+        ctx = parse_visual_context_cy("Кипр завтра (08.12.2026)\n" + sea, post_type="evening")
+        assert ctx.temp_max is None and ctx.temp_min is None
+        assert ctx.coastal_temp_min is None and ctx.coastal_temp_max is None
+        assert ctx.sea_temp is not None and "heat" not in ctx.hazards
+    mixed = "Кипр завтра (08.12.2026)\nЛимассол: 15/5 °C • облачно • 🌊 20.2°C"
+    ctx = parse_visual_context_cy(mixed, post_type="evening")
+    assert (ctx.temp_max, ctx.temp_min, ctx.sea_temp) == (15, 5, 20.2)
+    assert ctx.coastal_temp_min == ctx.coastal_temp_max == 15
+    unrelated = parse_visual_context_cy("Лимассол: море спокойное • воздух 15°C", post_type="morning")
+    assert unrelated.temp_max == 15 and unrelated.sea_temp is None
+    from cyprus_image_recovery import _informative_cover_facts
+    _, cover = _informative_cover_facts("🌊 Море: средняя вода 20.2°C.", post_type="morning")
+    assert cover["primary_fact"] == "🌊 МОРЕ 20.2°"
+
+
+def cy_temperature_point_time_is_not_daily_max() -> None:
+    text = """Кипр завтра (08.12.2026)
+Лимассол: 15/5 °C • переменная облачность
+Никосия: сейчас 30°C
+🌡 Ощущается: 35°C
+🌫 Видимость: температура 31°C, точка росы 28°C
+Пафос: ночью 25°C
+"""
+    ctx = parse_visual_context_cy(text, post_type="evening")
+    assert ctx.temp_max == 15 and ctx.temp_min == 5
+    assert ctx.hottest_city == "Лимассол" and ctx.inland_max_temp is None
+    assert "heat" not in ctx.hazards
+    invalid = parse_visual_context_cy("Лимассол: 5/15 °C", post_type="evening")
+    assert invalid.temp_max is None
+
+
+def cy_temperature_r41_structured_sky_does_not_promote_water() -> None:
+    ctx = _r4_parse(P1C_R4_FORMAT_V2_0812, _r4_structured())
+    assert ctx.primary_weather == "mixed"
+    assert ctx.temp_max == 12 and ctx.sea_temp == 19.5
+    assert ctx.hottest_city == "Лимассол"
+
+
+
+def cy_temperature_summary_troodos_spellings_and_strict_cities() -> None:
+    import visual_context_cy
+
+    def summary(warm, cool, low=None, high=None):
+        line = f"🌡 Теплее всего — {warm}, прохладнее — {cool}"
+        if low is not None:
+            line += f" (диапазон {low}–{high}°)"
+        return "<b>🌅 Кипр сегодня (07.12.2026)</b>\n" + line + ".\n🌊 Море: средняя вода 20.2°C."
+
+    # Production spelling «Тродос» and the shared-table spellings are all accepted.
+    for name in ("Тродос", "Троодос", "Troodos", "тродос"):
+        ctx = parse_visual_context_cy(summary("Лимассол (15°)", f"{name} (5°)", 5, 15), post_type="morning")
+        assert (ctx.temp_min, ctx.temp_max, ctx.sea_temp) == (5, 15, 20.2), (name, ctx.temp_min, ctx.temp_max)
+        assert ctx.hottest_city == "Лимассол" and ctx.coastal_temp_max is None, name
+    # Negative values keep the real day extrema.
+    ctx = parse_visual_context_cy(summary("Лимассол (2°)", "Тродос (-5°)", -5, 2), post_type="morning")
+    assert (ctx.temp_min, ctx.temp_max, ctx.hottest_city) == (-5, 2, "Лимассол")
+    # Unknown cities, swapped extrema and an inconsistent range stay fail-closed.
+    for bad in (
+        summary("Лимассол (15°)", "Тродосс (5°)", 5, 15),
+        summary("Атлантида (15°)", "Тродос (5°)", 5, 15),
+        summary("Лимассол (5°)", "Тродос (15°)", 15, 5),
+        summary("Лимассол (15°)", "Тродос (5°)", 4, 15),
+        summary("Лимассол (15°)", "Тродос (5°)", 5, 16),
+        summary("Тродос (15°)", "Тродос (5°)", 5, 15),
+    ):
+        ctx = parse_visual_context_cy(bad, post_type="morning")
+        assert ctx.temp_max is None and ctx.temp_min is None and ctx.hottest_city is None, bad
+        assert ctx.sea_temp == 20.2
+    # The repair is local: shared aliases and geography are unchanged.
+    assert visual_context_cy._CITY_ALIASES["troodos"] == ("troodos", "троодос")
+    assert visual_context_cy._structured_city_key("Тродос") is None
+    assert visual_context_cy._cities_in_line("тродос: 5/0 °c") == []
+    # Current/night observations next to the summary never replace the day maximum.
+    text = summary("Лимассол (15°)", "Тродос (5°)", 5, 15) + "\nНикосия: сейчас 30°C\nПафос: ночью 25°C"
+    ctx = parse_visual_context_cy(text, post_type="morning")
+    assert (ctx.temp_min, ctx.temp_max) == (5, 15) and "heat" not in ctx.hazards
+
 TESTS = [
     cy_morning_clear_high_uv,
     cy_morning_dust_haze,
@@ -2438,6 +2540,11 @@ TESTS = [
     cy_r41_wrong_read_multiplicity_fails_closed,
     cy_r41_structured_text_contradiction_fails_closed,
     cy_r41_rejected_contract_never_keeps_a_positive_editorial_sky,
+    cy_temperature_production_0712_air_water_and_geography,
+    cy_temperature_sst_never_becomes_air_or_heat,
+    cy_temperature_point_time_is_not_daily_max,
+    cy_temperature_r41_structured_sky_does_not_promote_water,
+    cy_temperature_summary_troodos_spellings_and_strict_cities,
 ]
 
 
