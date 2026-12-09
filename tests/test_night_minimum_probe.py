@@ -344,4 +344,287 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(wf.count('secrets.METEOGATE_API_KEY'),1)
         self.assertIn('python-version: "3.11"',wf);self.assertIn('contents: read',wf)
 
+
+# Exact synthetic fixture from accepted DoM schema evidence (not real observations).
+# Structure adapted from Cyprus Department of Meteorology, CC BY 4.0.
+# Dataset: https://www.data.gov.cy/en/dataset/405
+# License: https://creativecommons.org/licenses/by/4.0/
+DOM_ELEMENT_FIXTURE = b'''<?xml version="1.0" encoding="UTF-8"?>
+<meteorology>
+  <copyright>Synthetic values and identity. Structure adapted from Cyprus Department of Meteorology, CC BY 4.0.</copyright>
+  <stations>
+    <station><station_code>FIXTURE_A</station_code><station_latitude>35.0</station_latitude><station_longitude>33.0</station_longitude></station>
+  </stations>
+  <observations>
+    <station_code>FIXTURE_A</station_code><date_time>2000-01-01 10:00 (Local Time)</date_time>
+    <observation><observation_name>Air Temperature (1.2m)</observation_name><observation_value>12.5</observation_value><observation_unit>Celcius</observation_unit></observation>
+    <observation><observation_name>Air Temperature (5cm)</observation_name><observation_value>10.2</observation_value><observation_unit>Celcius</observation_unit></observation>
+  </observations>
+</meteorology>
+'''
+
+
+class DoMElementTests(unittest.TestCase):
+    """Observed schema, synthetic values; never requires a live DoM response."""
+
+    def root(self):
+        return p.ET.fromstring(DOM_ELEMENT_FIXTURE)
+
+    def parse(self, root=None):
+        body = DOM_ELEMENT_FIXTURE if root is None else p.ET.tostring(root, encoding='utf-8')
+        # Only the test identity is synthetic; do not extend the runtime station allowlist.
+        with patch.object(p, 'DOM_STATIONS', ('FIXTURE_A', 'TROODOS')):
+            return p.dom_snapshot(body)
+
+    def group(self, root):
+        return root.find('observations')
+
+    def observation(self, root, index=0):
+        return self.group(root).findall('observation')[index]
+
+    def test_exact_fixture_and_snapshot_contract(self):
+        self.assertEqual(hashlib.sha256(DOM_ELEMENT_FIXTURE).hexdigest(),
+                         '870c6f3b556bd2d7f31a47902b7df32dec19a60ed96f03ce57c8ed8058716ebb')
+        r = self.parse()
+        self.assertEqual(r['schema_variant'], 'DOM_AWS_ELEMENT_BASED')
+        self.assertEqual(r['schema_status'], 'STRUCTURE_CANDIDATE')
+        self.assertEqual(r['stations_found'], ['FIXTURE_A'])
+        self.assertEqual(r['catalog_station_count'], 1)
+        self.assertEqual(r['matched_observation_group_count'], 1)
+        self.assertEqual(r['catalog_without_observations_count'], 0)
+        self.assertEqual(r['station_identity_status'], 'CATALOG_CODE_MATCH_ONLY')
+        self.assertEqual(r['documented_fields_by_station']['FIXTURE_A'],
+                         ['Air Temperature (1.2m)', 'Air Temperature (5cm)'])
+        self.assertEqual(r['documented_sensor_heights_m']['Air Temperature (1.2m)'], 1.2)
+        self.assertEqual(r['documented_sensor_heights_m']['Air Temperature (5cm)'], .05)
+        self.assertEqual(r['missing_temperature_fields_by_station']['FIXTURE_A'], [])
+        for field in ('Air Temperature (1.2m)', 'Air Temperature (5cm)'):
+            self.assertEqual(r['unit_candidates']['FIXTURE_A'][field], 'MATCHES_DOCUMENTATION')
+            self.assertEqual(r['value_candidates']['FIXTURE_A'][field], 'FINITE_NUMERIC_CANDIDATE')
+        self.assertTrue(r['snapshot_only'])
+        self.assertFalse(r['publication_eligible'])
+        self.assertIsNone(r['night_minimum_c'])
+        self.assertEqual(r['road_ice_status'], 'UNKNOWN')
+        self.assertEqual(r['qc_status'], 'PRELIMINARY')
+        self.assertEqual(r['daily_minimum_interval'], 'UNVERIFIED')
+        self.assertEqual(r['unit_and_height_status'], 'DOCUMENTATION_ONLY')
+        self.assertNotIn('12.5', json.dumps(r)); self.assertNotIn('10.2', json.dumps(r))
+
+    def test_unlisted_station_only_structural_match(self):
+        r = p.dom_snapshot(DOM_ELEMENT_FIXTURE)
+        self.assertEqual(r['schema_status'], 'STRUCTURE_CANDIDATE')
+        self.assertEqual(r['matched_observation_group_count'], 1)
+        self.assertEqual(r['stations_found'], [])
+        self.assertEqual(r['value_candidates'], {})
+
+    def test_documented_station_exact_join(self):
+        root = self.root()
+        root.find('stations/station/station_code').text = 'TROODOS'
+        self.group(root).find('station_code').text = 'TROODOS'
+        r = p.dom_snapshot(p.ET.tostring(root))
+        self.assertEqual(r['stations_found'], ['TROODOS'])
+        self.assertEqual(r['missing_temperature_fields_by_station']['TROODOS'], [])
+
+    def test_six_mountain_groups_keep_distinct_local_times_and_missing_height(self):
+        root = self.root(); catalog = root.find('stations'); station = catalog[0]; group = self.group(root)
+        catalog.remove(station); root.remove(group)
+        for index, code in enumerate(('AGROS', 'KYPEROUNTA', 'PLATANIA', 'PRODROMOS', 'SAITTAS', 'TROODOS')):
+            record = p.ET.fromstring(p.ET.tostring(station)); record.find('station_code').text = code
+            catalog.append(record)
+            observed = p.ET.fromstring(p.ET.tostring(group)); observed.find('station_code').text = code
+            observed.find('date_time').text = f'2000-01-01 10:0{index} (Local Time)'
+            observed.remove(observed.findall('observation')[1]); root.append(observed)
+        r = p.dom_snapshot(p.ET.tostring(root))
+        self.assertEqual(r['catalog_station_count'], 6)
+        self.assertEqual(r['matched_observation_group_count'], 6)
+        self.assertEqual(len(r['stations_found']), 6)
+        for index, code in enumerate(('AGROS', 'KYPEROUNTA', 'PLATANIA', 'PRODROMOS', 'SAITTAS', 'TROODOS')):
+            self.assertEqual(r['missing_temperature_fields_by_station'][code], ['Air Temperature (5cm)'])
+            self.assertEqual(r['observation_time_by_station'][code]['source_text'], f'2000-01-01 10:0{index} (Local Time)')
+            self.assertIsNone(r['observation_time_by_station'][code]['observation_time_utc'])
+        self.assertIsNone(r['night_minimum_c']); self.assertFalse(r['publication_eligible'])
+
+    def test_duplicate_catalog_code(self):
+        root = self.root(); catalog = root.find('stations')
+        catalog.append(p.ET.fromstring(p.ET.tostring(catalog[0])))
+        with self.assertRaisesRegex(ValueError, 'DOM_AMBIGUOUS_STATION_ID'):
+            self.parse(root)
+
+    def test_case_collision_in_catalog(self):
+        root = self.root(); catalog = root.find('stations')
+        other = p.ET.fromstring(p.ET.tostring(catalog[0]))
+        other.find('station_code').text = 'fixture_a'; catalog.append(other)
+        with self.assertRaisesRegex(ValueError, 'DOM_AMBIGUOUS_STATION_ID'):
+            self.parse(root)
+
+    def test_duplicate_catalog_container(self):
+        root = self.root(); root.append(p.ET.fromstring(p.ET.tostring(root.find('stations'))))
+        with self.assertRaisesRegex(ValueError, 'DOM_AMBIGUOUS_CATALOG'):
+            self.parse(root)
+
+    def test_duplicate_observation_group(self):
+        root = self.root(); root.append(p.ET.fromstring(p.ET.tostring(self.group(root))))
+        with self.assertRaisesRegex(ValueError, 'DOM_UNMATCHED_OR_DUPLICATE_GROUP'):
+            self.parse(root)
+
+    def test_unmatched_and_case_mismatched_groups(self):
+        for code in ('NOT_IN_CATALOG', 'fixture_a'):
+            with self.subTest(code=code):
+                root = self.root(); self.group(root).find('station_code').text = code
+                with self.assertRaisesRegex(ValueError, 'DOM_UNMATCHED_OR_DUPLICATE_GROUP'):
+                    self.parse(root)
+
+    def test_ambiguous_scalar_station_code(self):
+        root = self.root(); p.ET.SubElement(self.group(root), 'station_code').text = 'TROODOS'
+        with self.assertRaisesRegex(ValueError, 'DOM_AMBIGUOUS_SCALAR'):
+            self.parse(root)
+
+    def test_missing_station_code_and_catalog(self):
+        for missing in ('station_code', 'stations'):
+            with self.subTest(missing=missing):
+                root = self.root()
+                if missing == 'stations': root.remove(root.find('stations'))
+                else: self.group(root).remove(self.group(root).find('station_code'))
+                with self.assertRaises(ValueError): self.parse(root)
+
+    def test_invalid_catalog_coordinates(self):
+        for value in ('NaN', '91', 'not_numeric'):
+            with self.subTest(value=value):
+                root = self.root(); root.find('stations/station/station_latitude').text = value
+                with self.assertRaises(ValueError): self.parse(root)
+
+    def test_catalog_station_without_group(self):
+        root = self.root(); catalog = root.find('stations')
+        extra = p.ET.fromstring(p.ET.tostring(catalog[0]))
+        extra.find('station_code').text = 'TROODOS'; catalog.append(extra)
+        r = self.parse(root)
+        self.assertEqual(r['catalog_station_count'], 2)
+        self.assertEqual(r['matched_observation_group_count'], 1)
+        self.assertEqual(r['catalog_without_observations_count'], 1)
+        self.assertEqual(r['documented_catalog_stations_without_observations'], ['TROODOS'])
+        self.assertNotIn('TROODOS', r['value_candidates'])
+
+    def test_no_groups_unrecognized(self):
+        root = self.root(); root.remove(self.group(root)); r = self.parse(root)
+        self.assertEqual(r['schema_status'], 'SCHEMA_UNRECOGNIZED')
+        self.assertEqual(r['catalog_without_observations_count'], 1)
+        self.assertIsNone(r['night_minimum_c'])
+
+    def test_duplicate_observation_name(self):
+        root = self.root(); self.group(root).append(p.ET.fromstring(p.ET.tostring(self.observation(root))))
+        with self.assertRaisesRegex(ValueError, 'DOM_DUPLICATE_OBSERVATION'):
+            self.parse(root)
+
+    def test_duplicate_observation_scalar(self):
+        for tag in ('observation_name', 'observation_unit', 'observation_value'):
+            with self.subTest(tag=tag):
+                root = self.root(); p.ET.SubElement(self.observation(root), tag).text = 'synthetic'
+                with self.assertRaisesRegex(ValueError, 'DOM_AMBIGUOUS_SCALAR'):
+                    self.parse(root)
+
+    def test_missing_observation_name_rejected(self):
+        root = self.root(); obs = self.observation(root); obs.remove(obs.find('observation_name'))
+        with self.assertRaisesRegex(ValueError, 'DOM_REQUIRED_SCALAR_MISSING'):
+            self.parse(root)
+
+    def test_missing_height_not_inferred(self):
+        root = self.root(); self.group(root).remove(self.observation(root, 1)); r = self.parse(root)
+        self.assertEqual(r['missing_temperature_fields_by_station']['FIXTURE_A'], ['Air Temperature (5cm)'])
+        self.assertNotIn('Air Temperature (5cm)', r['value_candidates']['FIXTURE_A'])
+        self.assertEqual(r['road_ice_status'], 'UNKNOWN')
+
+    def test_missing_value_and_unit(self):
+        root = self.root(); obs = self.observation(root)
+        obs.remove(obs.find('observation_value')); obs.remove(obs.find('observation_unit'))
+        r = self.parse(root)
+        self.assertEqual(r['value_candidates']['FIXTURE_A']['Air Temperature (1.2m)'], 'MISSING_OR_INVALID')
+        self.assertEqual(r['unit_candidates']['FIXTURE_A']['Air Temperature (1.2m)'], 'MISSING_OR_UNVERIFIED')
+        self.assertEqual(r['missing_temperature_fields_by_station']['FIXTURE_A'], [])
+
+    def test_nonfinite_invalid_and_out_of_range(self):
+        for value in ('NaN', 'Infinity', '-91', '66', 'bad', ''):
+            with self.subTest(value=value):
+                root = self.root(); self.observation(root).find('observation_value').text = value
+                self.assertEqual(self.parse(root)['value_candidates']['FIXTURE_A']['Air Temperature (1.2m)'],
+                                 'MISSING_OR_INVALID')
+
+    def test_unit_alias_scoped_and_unknown_unit(self):
+        with self.assertRaises(ValueError): p.temp_c(12.5, 'Celcius')
+        root = self.root(); self.observation(root).find('observation_unit').text = 'K'
+        self.observation(root, 1).find('observation_name').text = 'Relative Humidity (1.2m)'
+        r = self.parse(root)
+        for field in ('Air Temperature (1.2m)', 'Relative Humidity (1.2m)'):
+            self.assertEqual(r['unit_candidates']['FIXTURE_A'][field], 'MISSING_OR_UNVERIFIED')
+        self.assertFalse(r['publication_eligible'])
+
+    def test_local_time_literal_unresolved(self):
+        r = self.parse(); t = r['observation_time_by_station']['FIXTURE_A']
+        self.assertEqual(r['timestamp_element_candidates'], 1)
+        self.assertEqual(r['timestamp_attribute_candidates'], 0)
+        self.assertEqual(t['source_text'], '2000-01-01 10:00 (Local Time)')
+        self.assertIsNone(t['observation_time_utc'])
+        self.assertEqual(t['time_status'], 'LOCAL_TIME_OFFSET_UNVERIFIED')
+        self.assertEqual(t['dst_status'], 'UNRESOLVED')
+
+    def test_potential_dst_fold_not_resolved(self):
+        root = self.root(); self.group(root).find('date_time').text = '2026-10-25 03:30 (Local Time)'
+        t = self.parse(root)['observation_time_by_station']['FIXTURE_A']
+        self.assertEqual(t['source_text'], '2026-10-25 03:30 (Local Time)')
+        self.assertIsNone(t['observation_time_utc']); self.assertEqual(t['dst_status'], 'UNRESOLVED')
+
+    def test_missing_and_invalid_time(self):
+        for value in (None, '', '2026-02-30 10:00 (Local Time)', '2026-12-09 25:00 (Local Time)',
+                      '2026-12-09T10:00:00Z', 'UNTRUSTED_TIMESTAMP'):
+            with self.subTest(value=value):
+                root = self.root(); group = self.group(root)
+                if value is None: group.remove(group.find('date_time'))
+                else: group.find('date_time').text = value
+                t = self.parse(root)['observation_time_by_station']['FIXTURE_A']
+                self.assertIsNone(t['source_text']); self.assertIsNone(t['observation_time_utc'])
+                self.assertEqual(t['time_status'], 'MISSING_OR_INVALID')
+
+    def test_duplicate_timestamp_rejected(self):
+        root = self.root(); p.ET.SubElement(self.group(root), 'date_time').text = '2000-01-01 11:00 (Local Time)'
+        with self.assertRaisesRegex(ValueError, 'DOM_AMBIGUOUS_SCALAR'):
+            self.parse(root)
+
+    def test_daily_extreme_not_night_minimum(self):
+        root = self.root(); self.observation(root).find('observation_name').text = 'Extreme Day Min. Temp.'
+        self.observation(root).find('observation_value').text = '-5.0'
+        r = self.parse(root)
+        self.assertEqual(r['unit_candidates']['FIXTURE_A']['Extreme Day Min. Temp.'], 'MATCHES_DOCUMENTATION')
+        self.assertEqual(r['daily_minimum_interval'], 'UNVERIFIED')
+        self.assertIsNone(r['night_minimum_c']); self.assertEqual(r['road_ice_status'], 'UNKNOWN')
+        self.assertFalse(r['publication_eligible'])
+
+    def test_mixed_schema_namespace_nested_and_malformed_rejected(self):
+        bodies = [DOM_ELEMENT_FIXTURE.replace(b'<meteorology>', b'<meteorology xmlns="urn:unknown">'),
+                  DOM_ELEMENT_FIXTURE.replace(b'<observations>', b'<observations station_code="TROODOS">'),
+                  DOM_ELEMENT_FIXTURE.replace(b'<observation_value>12.5</observation_value>', b'<observation_value><value>12.5</value></observation_value>'),
+                  DOM_ELEMENT_FIXTURE.replace(b'<observation>', b'<unreviewed><observation>', 1).replace(
+                      b'</observation>', b'</observation></unreviewed>', 1),
+                  DOM_ELEMENT_FIXTURE[:-20]]
+        for body in bodies:
+            with self.subTest(body=body[:90]):
+                with self.assertRaises((ValueError, p.ET.ParseError)): p.dom_snapshot(body)
+
+    def test_transport_parser_failure_classification(self):
+        root = self.root(); self.group(root).find('station_code').text = 'UNKNOWN'
+        r = p.request(Fake([(200, p.ET.tostring(root))]), p.DOM, '/AWS/OpenData/CyDoM.xml', p.dom_snapshot)
+        self.assertEqual(r['http_status'], 200)
+        self.assertEqual(r['transport_status'], 'SCHEMA_UNRECOGNIZED')
+        self.assertNotIn('data', r)
+
+    def test_unknown_field_not_emitted(self):
+        root = self.root(); self.observation(root).find('observation_name').text = 'UNREVIEWED_FIELD'
+        self.observation(root).find('observation_value').text = 'UNREVIEWED_VALUE'
+        r = self.parse(root)
+        self.assertNotIn('UNREVIEWED', json.dumps(r))
+        self.assertEqual(r['missing_temperature_fields_by_station']['FIXTURE_A'], ['Air Temperature (1.2m)'])
+
+    def test_oversize_body_rejected(self):
+        with patch.object(p, 'MAX_BODY', 10), self.assertRaisesRegex(ValueError, 'BODY_LIMIT'):
+            p.dom_snapshot(DOM_ELEMENT_FIXTURE)
+
+
 if __name__=='__main__':unittest.main()
