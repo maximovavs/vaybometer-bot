@@ -2488,6 +2488,11 @@ def _cyprus_city_forecast_evidence(city: str, wm: Dict[str, Any], tz_obj: pendul
         "wind_known": wind_known, "gust_known": gust_known,
         "precipitation_known": precipitation_known, "time_aligned": bool(aligned),
         "fresh": bool(fresh), "thunder": bool(thunder),
+        # P1-C R4: the already-read target-day daily code and its provenance for the
+        # structured visual weather contract. Never a current/hourly observation.
+        "wmo_code": code if code_known and day_idx is not None else None,
+        "weather_source": provenance.get("source") if isinstance(provenance.get("source"), str) else None,
+        "weather_age_sec": age if fresh else None,
     }
 
 
