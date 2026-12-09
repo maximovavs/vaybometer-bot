@@ -1,0 +1,3633 @@
+{
+  "schema_version": "e2-fixtures-v1",
+  "notice": "SYNTHETIC and existing E1 ARCHIVED OFFLINE FIXTURES ONLY; no production observations, policies or delivery. Historical E1 raw data copied without nominal/date repairs.",
+  "cases": [
+    {
+      "id": "CY-04",
+      "description": "SYNTHETIC approved BTC fall; other current FX values lack time, gold missing.",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy04-btc-current"
+            },
+            "amount": "90000",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "ETH/USD",
+              "base": "ETH",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy04-eth-current"
+            },
+            "amount": "1960",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "EUR/USD",
+              "base": "EUR",
+              "quote": "USD",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy04-unknown-EUR/USD"
+            },
+            "amount": "1.14",
+            "observed_at_utc": null,
+            "retrieved_at_utc": null,
+            "market_state": "UNKNOWN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "EUR/GBP",
+              "base": "EUR",
+              "quote": "GBP",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy04-unknown-EUR/GBP"
+            },
+            "amount": "0.86",
+            "observed_at_utc": null,
+            "retrieved_at_utc": null,
+            "market_state": "UNKNOWN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "EUR/TRY",
+              "base": "EUR",
+              "quote": "TRY",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy04-unknown-EUR/TRY"
+            },
+            "amount": "53.14",
+            "observed_at_utc": null,
+            "retrieved_at_utc": null,
+            "market_state": "UNKNOWN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "EUR/ILS",
+              "base": "EUR",
+              "quote": "ILS",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy04-unknown-EUR/ILS"
+            },
+            "amount": "3.41",
+            "observed_at_utc": null,
+            "retrieved_at_utc": null,
+            "market_state": "UNKNOWN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "EUR/RUB",
+              "base": "EUR",
+              "quote": "RUB",
+              "kind": "reference",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-cbr",
+              "ref": "cy04-unknown-EUR/RUB"
+            },
+            "amount": "91.23",
+            "observed_at_utc": null,
+            "retrieved_at_utc": null,
+            "market_state": "UNKNOWN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "USD/RUB",
+              "base": "USD",
+              "quote": "RUB",
+              "kind": "reference",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-cbr",
+              "ref": "cy04-unknown-USD/RUB"
+            },
+            "amount": "78.51",
+            "observed_at_utc": null,
+            "retrieved_at_utc": null,
+            "market_state": "UNKNOWN",
+            "effective": null,
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy04-btc-base"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          },
+          {
+            "slot": "ETH/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "ETH/USD",
+                "base": "ETH",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy04-eth-base"
+              },
+              "amount": "2000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:ETH/USD:aggregate",
+            "instrument_id": "ETH/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/USD:spot",
+            "instrument_id": "EUR/USD:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/GBP:spot",
+            "instrument_id": "EUR/GBP:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/TRY:spot",
+            "instrument_id": "EUR/TRY:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/ILS:spot",
+            "instrument_id": "EUR/ILS:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/RUB:reference",
+            "instrument_id": "EUR/RUB:reference:base_unit:1",
+            "methodology": "fixture-cbr",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:USD/RUB:reference",
+            "instrument_id": "USD/RUB:reference:base_unit:1",
+            "methodology": "fixture-cbr",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:ETH/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "ETH/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:ETH/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.2",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "2.5",
+              "3",
+              "4",
+              "5",
+              "7"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": "💱 Курсы валют | 1 EUR\nEUR: USD 1.14 · GBP 0.86 · TRY 53.14 · ILS 3.41\nК ₽: EUR 91.23 · USD 78.51\n📊 Пульс рынков\n24ч: BTC $90.0K ↓10.0% · ETH $1.96K ↓2.0%\nGold/oz н/д\n#Кипр #КурсыВалют #Рынки"
+    },
+    {
+      "id": "CY-05",
+      "description": "SYNTHETIC contiguous OHLC coverage; specified anchor, trough, current.",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy05-btc-current"
+            },
+            "amount": "94000",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy05-btc-base"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          }
+        ],
+        "series": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "granularity_seconds": 21600,
+            "ref": "cy05-series",
+            "bars": [
+              {
+                "start_utc": "2026-12-08T07:00:00Z",
+                "end_utc": "2026-12-08T13:00:00Z",
+                "open": "100000",
+                "high": "100000",
+                "low": "97000",
+                "close": "97000",
+                "low_at_utc": "2026-12-08T13:00:00Z",
+                "high_at_utc": "2026-12-08T07:00:00Z",
+                "ref": "cy05-bar:1"
+              },
+              {
+                "start_utc": "2026-12-08T13:00:00Z",
+                "end_utc": "2026-12-08T19:00:00Z",
+                "open": "97000",
+                "high": "98000",
+                "low": "95000",
+                "close": "95000",
+                "low_at_utc": "2026-12-08T19:00:00Z",
+                "high_at_utc": "2026-12-08T15:00:00Z",
+                "ref": "cy05-bar:2"
+              },
+              {
+                "start_utc": "2026-12-08T19:00:00Z",
+                "end_utc": "2026-12-09T01:00:00Z",
+                "open": "95000",
+                "high": "95000",
+                "low": "90000",
+                "close": "90000",
+                "low_at_utc": "2026-12-09T01:00:00Z",
+                "high_at_utc": "2026-12-08T19:00:00Z",
+                "ref": "cy05-bar:3"
+              },
+              {
+                "start_utc": "2026-12-09T01:00:00Z",
+                "end_utc": "2026-12-09T07:00:00Z",
+                "open": "90000",
+                "high": "94000",
+                "low": "90000",
+                "close": "94000",
+                "low_at_utc": "2026-12-09T01:00:00Z",
+                "high_at_utc": "2026-12-09T07:00:00Z",
+                "ref": "cy05-bar:4"
+              }
+            ]
+          }
+        ],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:RECOVERY",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "RECOVERY",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:INTRADAY_HIGH_LOW",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "INTRADAY_HIGH_LOW",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": "💱 Курсы валют | 1 EUR\n📊 Пульс рынков\n24ч: BTC $94.0K ↓6.0%\nGold/oz н/д\n#Кипр #КурсыВалют #Рынки"
+    },
+    {
+      "id": "CY-07",
+      "description": "SYNTHETIC complete watchlist, test-only routine profiles, explicit calendars.",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy07-cur:BTC/USD"
+            },
+            "amount": "100200",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "ETH/USD",
+              "base": "ETH",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy07-cur:ETH/USD"
+            },
+            "amount": "2002",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "GOLD",
+              "base": "XAU",
+              "quote": "USD",
+              "kind": "spot",
+              "unit": "troy_oz",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-gold-spot",
+              "ref": "cy07-cur:GOLD"
+            },
+            "amount": "4002",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/USD",
+              "base": "EUR",
+              "quote": "USD",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy07-cur:EUR/USD"
+            },
+            "amount": "1.1410",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/GBP",
+              "base": "EUR",
+              "quote": "GBP",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy07-cur:EUR/GBP"
+            },
+            "amount": "0.8601",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/TRY",
+              "base": "EUR",
+              "quote": "TRY",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy07-cur:EUR/TRY"
+            },
+            "amount": "53.1500",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/ILS",
+              "base": "EUR",
+              "quote": "ILS",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy07-cur:EUR/ILS"
+            },
+            "amount": "3.4110",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/RUB",
+              "base": "EUR",
+              "quote": "RUB",
+              "kind": "reference",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-cbr",
+              "ref": "cy07-cur:EUR/RUB"
+            },
+            "amount": "91.25",
+            "observed_at_utc": null,
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "UNKNOWN",
+            "effective": {
+              "date": "2026-12-09",
+              "timezone": "Europe/Moscow",
+              "start_utc": "2026-12-08T21:00:00Z",
+              "end_utc": "2026-12-09T21:00:00Z",
+              "calendar_id": "fixture-cbr-calendar",
+              "ref": "effective:current"
+            },
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "USD/RUB",
+              "base": "USD",
+              "quote": "RUB",
+              "kind": "reference",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-cbr",
+              "ref": "cy07-cur:USD/RUB"
+            },
+            "amount": "78.53",
+            "observed_at_utc": null,
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "UNKNOWN",
+            "effective": {
+              "date": "2026-12-09",
+              "timezone": "Europe/Moscow",
+              "start_utc": "2026-12-08T21:00:00Z",
+              "end_utc": "2026-12-09T21:00:00Z",
+              "calendar_id": "fixture-cbr-calendar",
+              "ref": "effective:current"
+            },
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy07-prev:BTC/USD"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          },
+          {
+            "slot": "ETH/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "ETH/USD",
+                "base": "ETH",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy07-prev:ETH/USD"
+              },
+              "amount": "2000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          },
+          {
+            "slot": "GOLD",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "GOLD",
+                "base": "XAU",
+                "quote": "USD",
+                "kind": "spot",
+                "unit": "troy_oz",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-gold-spot",
+                "ref": "cy07-prev:GOLD"
+              },
+              "amount": "4000",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/USD",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/USD",
+                "base": "EUR",
+                "quote": "USD",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "cy07-prev:EUR/USD"
+              },
+              "amount": "1.1400",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/GBP",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/GBP",
+                "base": "EUR",
+                "quote": "GBP",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "cy07-prev:EUR/GBP"
+              },
+              "amount": "0.8600",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/TRY",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/TRY",
+                "base": "EUR",
+                "quote": "TRY",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "cy07-prev:EUR/TRY"
+              },
+              "amount": "53.1400",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/ILS",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/ILS",
+                "base": "EUR",
+                "quote": "ILS",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "cy07-prev:EUR/ILS"
+              },
+              "amount": "3.4100",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/RUB",
+            "kind": "REFERENCE_CHANGE",
+            "start_utc": "2026-12-07T21:00:00Z",
+            "end_utc": "2026-12-08T21:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/RUB",
+                "base": "EUR",
+                "quote": "RUB",
+                "kind": "reference",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-cbr",
+                "ref": "cy07-prev:EUR/RUB"
+              },
+              "amount": "91.23",
+              "observed_at_utc": null,
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "UNKNOWN",
+              "effective": {
+                "date": "2026-12-08",
+                "timezone": "Europe/Moscow",
+                "start_utc": "2026-12-07T21:00:00Z",
+                "end_utc": "2026-12-08T21:00:00Z",
+                "calendar_id": "fixture-cbr-calendar",
+                "ref": "effective:prev"
+              },
+              "session": null
+            }
+          },
+          {
+            "slot": "USD/RUB",
+            "kind": "REFERENCE_CHANGE",
+            "start_utc": "2026-12-07T21:00:00Z",
+            "end_utc": "2026-12-08T21:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "USD/RUB",
+                "base": "USD",
+                "quote": "RUB",
+                "kind": "reference",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-cbr",
+                "ref": "cy07-prev:USD/RUB"
+              },
+              "amount": "78.51",
+              "observed_at_utc": null,
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "UNKNOWN",
+              "effective": {
+                "date": "2026-12-08",
+                "timezone": "Europe/Moscow",
+                "start_utc": "2026-12-07T21:00:00Z",
+                "end_utc": "2026-12-08T21:00:00Z",
+                "calendar_id": "fixture-cbr-calendar",
+                "ref": "effective:prev"
+              },
+              "session": null
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:ETH/USD:aggregate",
+            "instrument_id": "ETH/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:GOLD:spot",
+            "instrument_id": "XAU/USD:spot:troy_oz:1",
+            "methodology": "fixture-gold-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/USD:spot",
+            "instrument_id": "EUR/USD:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/GBP:spot",
+            "instrument_id": "EUR/GBP:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/TRY:spot",
+            "instrument_id": "EUR/TRY:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/ILS:spot",
+            "instrument_id": "EUR/ILS:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/RUB:reference",
+            "instrument_id": "EUR/RUB:reference:base_unit:1",
+            "methodology": "fixture-cbr",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:USD/RUB:reference",
+            "instrument_id": "USD/RUB:reference:base_unit:1",
+            "methodology": "fixture-cbr",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:ETH/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "ETH/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:ETH/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.2",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "2.5",
+              "3",
+              "4",
+              "5",
+              "7"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:GOLD:spot:SESSION_CLOSE",
+            "status": "APPROVED",
+            "instrument_id": "XAU/USD:spot:troy_oz:1",
+            "methodology": "fixture-gold-spot",
+            "window_kind": "SESSION_CLOSE",
+            "duration_seconds": "36000",
+            "calendar_id": "fixture-market-calendar",
+            "freshness_rule_id": "fixture-fresh:GOLD:spot",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.05",
+              "0.1",
+              "0.15",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:EUR/USD:spot:SESSION_CLOSE",
+            "status": "APPROVED",
+            "instrument_id": "EUR/USD:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "window_kind": "SESSION_CLOSE",
+            "duration_seconds": "36000",
+            "calendar_id": "fixture-market-calendar",
+            "freshness_rule_id": "fixture-fresh:EUR/USD:spot",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.04",
+              "0.06",
+              "0.1",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1.2"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:EUR/GBP:spot:SESSION_CLOSE",
+            "status": "APPROVED",
+            "instrument_id": "EUR/GBP:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "window_kind": "SESSION_CLOSE",
+            "duration_seconds": "36000",
+            "calendar_id": "fixture-market-calendar",
+            "freshness_rule_id": "fixture-fresh:EUR/GBP:spot",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.04",
+              "0.06",
+              "0.1",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1.2"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:EUR/TRY:spot:SESSION_CLOSE",
+            "status": "APPROVED",
+            "instrument_id": "EUR/TRY:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "window_kind": "SESSION_CLOSE",
+            "duration_seconds": "36000",
+            "calendar_id": "fixture-market-calendar",
+            "freshness_rule_id": "fixture-fresh:EUR/TRY:spot",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.04",
+              "0.06",
+              "0.1",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1.2"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:EUR/ILS:spot:SESSION_CLOSE",
+            "status": "APPROVED",
+            "instrument_id": "EUR/ILS:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "window_kind": "SESSION_CLOSE",
+            "duration_seconds": "36000",
+            "calendar_id": "fixture-market-calendar",
+            "freshness_rule_id": "fixture-fresh:EUR/ILS:spot",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.04",
+              "0.06",
+              "0.1",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1.2"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:EUR/RUB:reference:REFERENCE_CHANGE",
+            "status": "APPROVED",
+            "instrument_id": "EUR/RUB:reference:base_unit:1",
+            "methodology": "fixture-cbr",
+            "window_kind": "REFERENCE_CHANGE",
+            "duration_seconds": "86400",
+            "calendar_id": "fixture-cbr-calendar",
+            "freshness_rule_id": "fixture-fresh:EUR/RUB:reference",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.04",
+              "0.06",
+              "0.1",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1.2"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:USD/RUB:reference:REFERENCE_CHANGE",
+            "status": "APPROVED",
+            "instrument_id": "USD/RUB:reference:base_unit:1",
+            "methodology": "fixture-cbr",
+            "window_kind": "REFERENCE_CHANGE",
+            "duration_seconds": "86400",
+            "calendar_id": "fixture-cbr-calendar",
+            "freshness_rule_id": "fixture-fresh:USD/RUB:reference",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.04",
+              "0.06",
+              "0.1",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1.2"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": "💱 Курсы валют | 1 EUR\nEUR: USD 1.1410 · GBP 0.8601 · TRY 53.1500 · ILS 3.4110\nК ₽: EUR 91.25 · USD 78.53\n📊 Пульс рынков\n24ч: BTC $100.2K ↑0.2% · ETH $2.002K ↑0.1%\nGold/oz $4.002K\n#Кипр #КурсыВалют #Рынки"
+    },
+    {
+      "id": "FX_ALL_MISSING",
+      "description": "SYNTHETIC empty watchlist",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [],
+        "comparisons": [],
+        "series": [],
+        "freshness_rules": [],
+        "profiles": []
+      },
+      "before": null
+    },
+    {
+      "id": "FX_NO_PROFILE",
+      "description": "SYNTHETIC valid facts, no significance policy",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy07-cur:BTC/USD"
+            },
+            "amount": "100200",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "ETH/USD",
+              "base": "ETH",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy07-cur:ETH/USD"
+            },
+            "amount": "2002",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "GOLD",
+              "base": "XAU",
+              "quote": "USD",
+              "kind": "spot",
+              "unit": "troy_oz",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-gold-spot",
+              "ref": "cy07-cur:GOLD"
+            },
+            "amount": "4002",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/USD",
+              "base": "EUR",
+              "quote": "USD",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy07-cur:EUR/USD"
+            },
+            "amount": "1.1410",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/GBP",
+              "base": "EUR",
+              "quote": "GBP",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy07-cur:EUR/GBP"
+            },
+            "amount": "0.8601",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/TRY",
+              "base": "EUR",
+              "quote": "TRY",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy07-cur:EUR/TRY"
+            },
+            "amount": "53.1500",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/ILS",
+              "base": "EUR",
+              "quote": "ILS",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "cy07-cur:EUR/ILS"
+            },
+            "amount": "3.4110",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          },
+          {
+            "instrument": {
+              "slot": "EUR/RUB",
+              "base": "EUR",
+              "quote": "RUB",
+              "kind": "reference",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-cbr",
+              "ref": "cy07-cur:EUR/RUB"
+            },
+            "amount": "91.25",
+            "observed_at_utc": null,
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "UNKNOWN",
+            "effective": {
+              "date": "2026-12-09",
+              "timezone": "Europe/Moscow",
+              "start_utc": "2026-12-08T21:00:00Z",
+              "end_utc": "2026-12-09T21:00:00Z",
+              "calendar_id": "fixture-cbr-calendar",
+              "ref": "effective:current"
+            },
+            "session": null
+          },
+          {
+            "instrument": {
+              "slot": "USD/RUB",
+              "base": "USD",
+              "quote": "RUB",
+              "kind": "reference",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-cbr",
+              "ref": "cy07-cur:USD/RUB"
+            },
+            "amount": "78.53",
+            "observed_at_utc": null,
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "UNKNOWN",
+            "effective": {
+              "date": "2026-12-09",
+              "timezone": "Europe/Moscow",
+              "start_utc": "2026-12-08T21:00:00Z",
+              "end_utc": "2026-12-09T21:00:00Z",
+              "calendar_id": "fixture-cbr-calendar",
+              "ref": "effective:current"
+            },
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy07-prev:BTC/USD"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          },
+          {
+            "slot": "ETH/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "ETH/USD",
+                "base": "ETH",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy07-prev:ETH/USD"
+              },
+              "amount": "2000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          },
+          {
+            "slot": "GOLD",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "GOLD",
+                "base": "XAU",
+                "quote": "USD",
+                "kind": "spot",
+                "unit": "troy_oz",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-gold-spot",
+                "ref": "cy07-prev:GOLD"
+              },
+              "amount": "4000",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/USD",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/USD",
+                "base": "EUR",
+                "quote": "USD",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "cy07-prev:EUR/USD"
+              },
+              "amount": "1.1400",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/GBP",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/GBP",
+                "base": "EUR",
+                "quote": "GBP",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "cy07-prev:EUR/GBP"
+              },
+              "amount": "0.8600",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/TRY",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/TRY",
+                "base": "EUR",
+                "quote": "TRY",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "cy07-prev:EUR/TRY"
+              },
+              "amount": "53.1400",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/ILS",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-08T21:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/ILS",
+                "base": "EUR",
+                "quote": "ILS",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "cy07-prev:EUR/ILS"
+              },
+              "amount": "3.4100",
+              "observed_at_utc": "2026-12-08T21:00:00Z",
+              "retrieved_at_utc": "2026-12-08T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-07T21:00:00Z",
+                "open_utc": "2026-12-08T00:00:00Z",
+                "close_utc": "2026-12-08T21:00:00Z",
+                "next_open_utc": "2026-12-09T00:00:00Z",
+                "ref": "calendar:prev"
+              }
+            }
+          },
+          {
+            "slot": "EUR/RUB",
+            "kind": "REFERENCE_CHANGE",
+            "start_utc": "2026-12-07T21:00:00Z",
+            "end_utc": "2026-12-08T21:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/RUB",
+                "base": "EUR",
+                "quote": "RUB",
+                "kind": "reference",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-cbr",
+                "ref": "cy07-prev:EUR/RUB"
+              },
+              "amount": "91.23",
+              "observed_at_utc": null,
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "UNKNOWN",
+              "effective": {
+                "date": "2026-12-08",
+                "timezone": "Europe/Moscow",
+                "start_utc": "2026-12-07T21:00:00Z",
+                "end_utc": "2026-12-08T21:00:00Z",
+                "calendar_id": "fixture-cbr-calendar",
+                "ref": "effective:prev"
+              },
+              "session": null
+            }
+          },
+          {
+            "slot": "USD/RUB",
+            "kind": "REFERENCE_CHANGE",
+            "start_utc": "2026-12-07T21:00:00Z",
+            "end_utc": "2026-12-08T21:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "USD/RUB",
+                "base": "USD",
+                "quote": "RUB",
+                "kind": "reference",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-cbr",
+                "ref": "cy07-prev:USD/RUB"
+              },
+              "amount": "78.51",
+              "observed_at_utc": null,
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "UNKNOWN",
+              "effective": {
+                "date": "2026-12-08",
+                "timezone": "Europe/Moscow",
+                "start_utc": "2026-12-07T21:00:00Z",
+                "end_utc": "2026-12-08T21:00:00Z",
+                "calendar_id": "fixture-cbr-calendar",
+                "ref": "effective:prev"
+              },
+              "session": null
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:ETH/USD:aggregate",
+            "instrument_id": "ETH/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:GOLD:spot",
+            "instrument_id": "XAU/USD:spot:troy_oz:1",
+            "methodology": "fixture-gold-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/USD:spot",
+            "instrument_id": "EUR/USD:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/GBP:spot",
+            "instrument_id": "EUR/GBP:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/TRY:spot",
+            "instrument_id": "EUR/TRY:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/ILS:spot",
+            "instrument_id": "EUR/ILS:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:EUR/RUB:reference",
+            "instrument_id": "EUR/RUB:reference:base_unit:1",
+            "methodology": "fixture-cbr",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          },
+          {
+            "rule_id": "fixture-fresh:USD/RUB:reference",
+            "instrument_id": "USD/RUB:reference:base_unit:1",
+            "methodology": "fixture-cbr",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": []
+      },
+      "before": null
+    },
+    {
+      "id": "FX_UP",
+      "description": "SYNTHETIC BTC rise",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "up-btc-cur"
+            },
+            "amount": "110000",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy04-btc-base"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": null
+    },
+    {
+      "id": "FX_SPARSE",
+      "description": "SYNTHETIC sparse bars; no whole-window extrema or recovery",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy05-btc-current"
+            },
+            "amount": "94000",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "cy05-btc-base"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-08T07:00:00Z",
+              "retrieved_at_utc": "2026-12-08T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          }
+        ],
+        "series": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "granularity_seconds": 21600,
+            "ref": "cy05-series",
+            "bars": [
+              {
+                "start_utc": "2026-12-08T07:00:00Z",
+                "end_utc": "2026-12-08T13:00:00Z",
+                "open": "100000",
+                "high": "100000",
+                "low": "97000",
+                "close": "97000",
+                "low_at_utc": "2026-12-08T13:00:00Z",
+                "high_at_utc": "2026-12-08T07:00:00Z",
+                "ref": "cy05-bar:1"
+              },
+              {
+                "start_utc": "2026-12-08T19:00:00Z",
+                "end_utc": "2026-12-09T01:00:00Z",
+                "open": "95000",
+                "high": "95000",
+                "low": "90000",
+                "close": "90000",
+                "low_at_utc": "2026-12-09T01:00:00Z",
+                "high_at_utc": "2026-12-08T19:00:00Z",
+                "ref": "cy05-bar:3"
+              },
+              {
+                "start_utc": "2026-12-09T01:00:00Z",
+                "end_utc": "2026-12-09T07:00:00Z",
+                "open": "90000",
+                "high": "94000",
+                "low": "90000",
+                "close": "94000",
+                "low_at_utc": "2026-12-09T01:00:00Z",
+                "high_at_utc": "2026-12-09T07:00:00Z",
+                "ref": "cy05-bar:4"
+              }
+            ]
+          }
+        ],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:RECOVERY",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "RECOVERY",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          },
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:INTRADAY_HIGH_LOW",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "INTRADAY_HIGH_LOW",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": null
+    },
+    {
+      "id": "FX_PROVIDER_RETURN",
+      "description": "SYNTHETIC source-reported return with explicit source timestamp/window, no price anchor",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy04-btc-current"
+            },
+            "amount": "90000",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-08T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": null,
+            "provider_return": {
+              "pct": "-10",
+              "start_utc": "2026-12-08T07:00:00Z",
+              "end_utc": "2026-12-09T07:00:00Z",
+              "methodology": "fixture-crypto",
+              "ref": "reported-return-fixture"
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": null
+    },
+    {
+      "id": "FX_STALE_FRESH_FETCH",
+      "description": "SYNTHETIC stale quote freshly retrieved",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "stale-btc"
+            },
+            "amount": "90000",
+            "observed_at_utc": "2026-12-08T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "ROLLING_24H",
+            "start_utc": "2026-12-07T07:00:00Z",
+            "end_utc": "2026-12-08T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "stale-base"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-07T07:00:00Z",
+              "retrieved_at_utc": "2026-12-07T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:ROLLING_24H",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "ROLLING_24H",
+            "duration_seconds": "86400",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": null
+    },
+    {
+      "id": "FX_PREVIOUS_ISSUE",
+      "description": "SYNTHETIC authoritative prior issue; not actual publication evidence",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy04-btc-current"
+            },
+            "amount": "90000",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "PREVIOUS_ISSUE",
+            "start_utc": "2026-12-07T07:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "previous-issue-btc"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-07T07:00:00Z",
+              "retrieved_at_utc": "2026-12-07T07:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            },
+            "previous_issue": {
+              "region": "cy",
+              "environment": "SYNTHETIC_PRODUCTION_RECEIPT",
+              "message_id": 901,
+              "snapshot_as_of_utc": "2026-12-07T07:00:00Z",
+              "delivered_at_utc": "2026-12-07T08:00:00Z",
+              "quote_sha256": "b6327c9591059288740aa90fc3ac74bd5ef98acd003c1f7ffec8e852a061ad03",
+              "ref": "fixture-receipt-prev"
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:PREVIOUS_ISSUE",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "PREVIOUS_ISSUE",
+            "duration_seconds": "172800",
+            "calendar_id": null,
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": null
+    },
+    {
+      "id": "FX_SESSION_NOW",
+      "description": "SYNTHETIC verified session anchor",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "EUR/USD",
+              "base": "EUR",
+              "quote": "USD",
+              "kind": "spot",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-fx-spot",
+              "ref": "session-now"
+            },
+            "amount": "1.2",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-08T21:00:00Z",
+              "open_utc": "2026-12-09T00:00:00Z",
+              "close_utc": "2026-12-09T21:00:00Z",
+              "next_open_utc": "2026-12-10T00:00:00Z",
+              "ref": "calendar:current"
+            }
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "EUR/USD",
+            "kind": "SESSION_TO_NOW",
+            "start_utc": "2026-12-09T00:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "EUR/USD",
+                "base": "EUR",
+                "quote": "USD",
+                "kind": "spot",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-fx-spot",
+                "ref": "session-open"
+              },
+              "amount": "1.14",
+              "observed_at_utc": "2026-12-09T00:00:00Z",
+              "retrieved_at_utc": "2026-12-09T00:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-08T21:00:00Z",
+                "open_utc": "2026-12-09T00:00:00Z",
+                "close_utc": "2026-12-09T21:00:00Z",
+                "next_open_utc": "2026-12-10T00:00:00Z",
+                "ref": "calendar:current"
+              }
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:EUR/USD:spot",
+            "instrument_id": "EUR/USD:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:EUR/USD:spot:SESSION_TO_NOW",
+            "status": "APPROVED",
+            "instrument_id": "EUR/USD:spot:base_unit:1",
+            "methodology": "fixture-fx-spot",
+            "window_kind": "SESSION_TO_NOW",
+            "duration_seconds": "25200",
+            "calendar_id": "fixture-market-calendar",
+            "freshness_rule_id": "fixture-fresh:EUR/USD:spot",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.04",
+              "0.06",
+              "0.1",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1.2"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": null
+    },
+    {
+      "id": "FX_LOCAL_DAY",
+      "description": "SYNTHETIC local midnight in Cyprus",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T07:00:00Z",
+        "edition_target": "2026-12-09",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "BTC/USD",
+              "base": "BTC",
+              "quote": "USD",
+              "kind": "aggregate",
+              "unit": "base_unit",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-crypto",
+              "ref": "cy04-btc-current"
+            },
+            "amount": "90000",
+            "observed_at_utc": "2026-12-09T07:00:00Z",
+            "retrieved_at_utc": "2026-12-09T07:00:00Z",
+            "market_state": "OPEN",
+            "effective": null,
+            "session": null
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "BTC/USD",
+            "kind": "LOCAL_DAY_TO_NOW",
+            "start_utc": "2026-12-08T22:00:00Z",
+            "end_utc": "2026-12-09T07:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "BTC/USD",
+                "base": "BTC",
+                "quote": "USD",
+                "kind": "aggregate",
+                "unit": "base_unit",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-crypto",
+                "ref": "local-open"
+              },
+              "amount": "100000",
+              "observed_at_utc": "2026-12-08T22:00:00Z",
+              "retrieved_at_utc": "2026-12-08T22:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": null
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:BTC/USD:aggregate:LOCAL_DAY_TO_NOW",
+            "status": "APPROVED",
+            "instrument_id": "BTC/USD:aggregate:base_unit:1",
+            "methodology": "fixture-crypto",
+            "window_kind": "LOCAL_DAY_TO_NOW",
+            "duration_seconds": "32400",
+            "calendar_id": "Asia/Nicosia",
+            "freshness_rule_id": "fixture-fresh:BTC/USD:aggregate",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.1",
+              "0.2",
+              "0.4",
+              "0.5",
+              "1",
+              "1.5",
+              "2",
+              "3",
+              "4",
+              "5"
+            ],
+            "abs_floor": "3",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": null
+    },
+    {
+      "id": "FX_CLOSED_SESSION",
+      "description": "SYNTHETIC verified closed session and prior close",
+      "input": {
+        "schema_version": "market-v1",
+        "origin": "SYNTHETIC",
+        "region": "cy",
+        "as_of_utc": "2026-12-06T07:00:00Z",
+        "edition_target": "2026-12-06",
+        "quotes": [
+          {
+            "instrument": {
+              "slot": "GOLD",
+              "base": "XAU",
+              "quote": "USD",
+              "kind": "spot",
+              "unit": "troy_oz",
+              "nominal": "1",
+              "contract": null
+            },
+            "source": {
+              "provider": "fixture",
+              "product": "synthetic-market-v1",
+              "methodology": "fixture-gold-spot",
+              "ref": "gold-close"
+            },
+            "amount": "4100",
+            "observed_at_utc": "2026-12-04T21:00:00Z",
+            "retrieved_at_utc": "2026-12-06T07:00:00Z",
+            "market_state": "CLOSED",
+            "effective": null,
+            "session": {
+              "calendar_id": "fixture-market-calendar",
+              "timezone": "UTC",
+              "prior_close_utc": "2026-12-03T21:00:00Z",
+              "open_utc": "2026-12-04T00:00:00Z",
+              "close_utc": "2026-12-04T21:00:00Z",
+              "next_open_utc": "2026-12-07T00:00:00Z",
+              "ref": "calendar:closed-prev"
+            }
+          }
+        ],
+        "comparisons": [
+          {
+            "slot": "GOLD",
+            "kind": "SESSION_CLOSE",
+            "start_utc": "2026-12-03T21:00:00Z",
+            "end_utc": "2026-12-04T21:00:00Z",
+            "baseline": {
+              "instrument": {
+                "slot": "GOLD",
+                "base": "XAU",
+                "quote": "USD",
+                "kind": "spot",
+                "unit": "troy_oz",
+                "nominal": "1",
+                "contract": null
+              },
+              "source": {
+                "provider": "fixture",
+                "product": "synthetic-market-v1",
+                "methodology": "fixture-gold-spot",
+                "ref": "gold-prev"
+              },
+              "amount": "4000",
+              "observed_at_utc": "2026-12-03T21:00:00Z",
+              "retrieved_at_utc": "2026-12-03T21:00:00Z",
+              "market_state": "OPEN",
+              "effective": null,
+              "session": {
+                "calendar_id": "fixture-market-calendar",
+                "timezone": "UTC",
+                "prior_close_utc": "2026-12-02T21:00:00Z",
+                "open_utc": "2026-12-03T00:00:00Z",
+                "close_utc": "2026-12-03T21:00:00Z",
+                "next_open_utc": "2026-12-04T00:00:00Z",
+                "ref": "calendar:closed-prior"
+              }
+            }
+          }
+        ],
+        "series": [],
+        "freshness_rules": [
+          {
+            "rule_id": "fixture-fresh:GOLD:spot",
+            "instrument_id": "XAU/USD:spot:troy_oz:1",
+            "methodology": "fixture-gold-spot",
+            "max_age_seconds": "3600",
+            "mode": "TEST_ONLY"
+          }
+        ],
+        "profiles": [
+          {
+            "schema_version": "fixture-profile-v1",
+            "mode": "TEST_ONLY",
+            "profile_id": "fixture-profile:GOLD:spot:SESSION_CLOSE",
+            "status": "APPROVED",
+            "instrument_id": "XAU/USD:spot:troy_oz:1",
+            "methodology": "fixture-gold-spot",
+            "window_kind": "SESSION_CLOSE",
+            "duration_seconds": "86400",
+            "calendar_id": "fixture-market-calendar",
+            "freshness_rule_id": "fixture-fresh:GOLD:spot",
+            "calibration_start_utc": "2026-01-01T00:00:00Z",
+            "calibration_end_utc": "2026-11-01T00:00:00Z",
+            "n_valid": 10,
+            "min_samples": 5,
+            "coverage_min": "1",
+            "sample_coverage": "1",
+            "samples_abs": [
+              "0.01",
+              "0.02",
+              "0.05",
+              "0.1",
+              "0.15",
+              "0.2",
+              "0.3",
+              "0.4",
+              "0.6",
+              "1"
+            ],
+            "abs_floor": "0.5",
+            "percentile_cutoff": "90",
+            "revision": "v1"
+          }
+        ]
+      },
+      "before": null
+    },
+    {
+      "id": "E1_workday_fri",
+      "description": "EXISTING E1 archived raw fixture; original archive render is baseline only. No provider/Telegram reexecution.",
+      "input": {
+        "schema_version": "legacy-market-v1",
+        "origin": "LEGACY_FIXTURE",
+        "region": "cy",
+        "as_of_utc": "2026-12-04T10:10:00+02:00",
+        "edition_target": "2026-12-04",
+        "cbr": {
+          "Date": "2026-12-04T11:30:00+03:00",
+          "PreviousDate": "2026-12-03T11:30:00+03:00",
+          "Timestamp": "2026-12-03T20:00:00+03:00",
+          "Valute": {
+            "USD": {
+              "Value": 78.5123,
+              "Previous": 78.9001
+            },
+            "EUR": {
+              "Value": 91.2345,
+              "Previous": 91.0102
+            },
+            "CNY": {
+              "Value": 10.8123,
+              "Previous": 10.8501
+            }
+          }
+        },
+        "cbr_rates": null,
+        "crypto": null,
+        "gold": null,
+        "eur": null,
+        "eur_previous": null,
+        "eur_previous_date": null,
+        "ecb": null
+      },
+      "before": "💱 <b>Курсы валют | 1 EUR</b>\nК ₽: EUR 91.23 ↑0.22 · USD 78.51 ↓0.39\n🧭 К рублю: евро подорожал, доллар подешевел.\n\n📊 <b>Пульс рынков</b>\nGold/oz н/д\n<i>Инфо-ориентир, не инвестрекомендация.</i>\n\n#Кипр #КурсыВалют #Рынки",
+      "archive_meta": {
+        "case": "workday_fri",
+        "seed_cache": null,
+        "published": true,
+        "cache_after": "2026-12-04",
+        "receipts": [
+          "2026-12-04.json"
+        ],
+        "origin_zip_sha256": "58a00ecb1215dacc4737709e8b68fc6a730a96d8ef6d7d98d55500019b1b9df7",
+        "origin_render_member": "Cyprus_E1-R1-closure_evidence/before_after/raw/fx_before_after.json",
+        "origin_harness_member": "Cyprus_E1-R1-closure_evidence/repro/tools/fx_e1.py"
+      }
+    },
+    {
+      "id": "E1_weekend_sat",
+      "description": "EXISTING E1 archived raw fixture; original archive render is baseline only. No provider/Telegram reexecution.",
+      "input": {
+        "schema_version": "legacy-market-v1",
+        "origin": "LEGACY_FIXTURE",
+        "region": "cy",
+        "as_of_utc": "2026-12-05T10:10:00+02:00",
+        "edition_target": "2026-12-05",
+        "cbr": {
+          "Date": "2026-12-05T11:30:00+03:00",
+          "PreviousDate": "2026-12-03T11:30:00+03:00",
+          "Timestamp": "2026-12-03T20:00:00+03:00",
+          "Valute": {
+            "USD": {
+              "Value": 78.5123,
+              "Previous": 78.9001
+            },
+            "EUR": {
+              "Value": 91.2345,
+              "Previous": 91.0102
+            },
+            "CNY": {
+              "Value": 10.8123,
+              "Previous": 10.8501
+            }
+          }
+        },
+        "cbr_rates": null,
+        "crypto": null,
+        "gold": null,
+        "eur": null,
+        "eur_previous": null,
+        "eur_previous_date": null,
+        "ecb": null
+      },
+      "before": "💱 <b>Курсы валют | 1 EUR</b>\nК ₽: EUR 91.23 ↑0.22 · USD 78.51 ↓0.39\n🧭 К рублю: евро подорожал, доллар подешевел.\n\n📊 <b>Пульс рынков</b>\nGold/oz н/д\n<i>Инфо-ориентир, не инвестрекомендация.</i>\n\n#Кипр #КурсыВалют #Рынки",
+      "archive_meta": {
+        "case": "weekend_sat",
+        "seed_cache": null,
+        "published": true,
+        "cache_after": "2026-12-05",
+        "receipts": [
+          "2026-12-05.json"
+        ],
+        "origin_zip_sha256": "58a00ecb1215dacc4737709e8b68fc6a730a96d8ef6d7d98d55500019b1b9df7",
+        "origin_render_member": "Cyprus_E1-R1-closure_evidence/before_after/raw/fx_before_after.json",
+        "origin_harness_member": "Cyprus_E1-R1-closure_evidence/repro/tools/fx_e1.py"
+      }
+    },
+    {
+      "id": "E1_monday_unchanged_cached",
+      "description": "EXISTING E1 archived raw fixture; original archive render is baseline only. No provider/Telegram reexecution.",
+      "input": {
+        "schema_version": "legacy-market-v1",
+        "origin": "LEGACY_FIXTURE",
+        "region": "cy",
+        "as_of_utc": "2026-12-07T10:10:00+02:00",
+        "edition_target": "2026-12-07",
+        "cbr": {
+          "Date": "2026-12-05T11:30:00+03:00",
+          "PreviousDate": "2026-12-03T11:30:00+03:00",
+          "Timestamp": "2026-12-03T20:00:00+03:00",
+          "Valute": {
+            "USD": {
+              "Value": 78.5123,
+              "Previous": 78.9001
+            },
+            "EUR": {
+              "Value": 91.2345,
+              "Previous": 91.0102
+            },
+            "CNY": {
+              "Value": 10.8123,
+              "Previous": 10.8501
+            }
+          }
+        },
+        "cbr_rates": null,
+        "crypto": null,
+        "gold": null,
+        "eur": null,
+        "eur_previous": null,
+        "eur_previous_date": null,
+        "ecb": null
+      },
+      "before": "💱 <b>Курсы валют | 1 EUR</b>\nК ₽: EUR 91.23 ↑0.22 · USD 78.51 ↓0.39\n🧭 К рублю: евро подорожал, доллар подешевел.\n\n📊 <b>Пульс рынков</b>\nGold/oz н/д\n<i>Инфо-ориентир, не инвестрекомендация.</i>\n\n#Кипр #КурсыВалют #Рынки",
+      "archive_meta": {
+        "case": "monday_unchanged_cached",
+        "seed_cache": "2026-12-05",
+        "published": true,
+        "cache_after": "2026-12-05",
+        "receipts": [
+          "2026-12-07.json"
+        ],
+        "origin_zip_sha256": "58a00ecb1215dacc4737709e8b68fc6a730a96d8ef6d7d98d55500019b1b9df7",
+        "origin_render_member": "Cyprus_E1-R1-closure_evidence/before_after/raw/fx_before_after.json",
+        "origin_harness_member": "Cyprus_E1-R1-closure_evidence/repro/tools/fx_e1.py"
+      }
+    },
+    {
+      "id": "E1_stale_two_weeks",
+      "description": "EXISTING E1 archived raw fixture; original archive render is baseline only. No provider/Telegram reexecution.",
+      "input": {
+        "schema_version": "legacy-market-v1",
+        "origin": "LEGACY_FIXTURE",
+        "region": "cy",
+        "as_of_utc": "2026-12-04T10:10:00+02:00",
+        "edition_target": "2026-12-04",
+        "cbr": {
+          "Date": "2026-11-20T11:30:00+03:00",
+          "PreviousDate": "2026-12-03T11:30:00+03:00",
+          "Timestamp": "2026-12-03T20:00:00+03:00",
+          "Valute": {
+            "USD": {
+              "Value": 78.5123,
+              "Previous": 78.9001
+            },
+            "EUR": {
+              "Value": 91.2345,
+              "Previous": 91.0102
+            },
+            "CNY": {
+              "Value": 10.8123,
+              "Previous": 10.8501
+            }
+          }
+        },
+        "cbr_rates": null,
+        "crypto": null,
+        "gold": null,
+        "eur": null,
+        "eur_previous": null,
+        "eur_previous_date": null,
+        "ecb": null
+      },
+      "before": "💱 <b>Курсы валют | 1 EUR</b>\nК ₽: EUR 91.23 ↑0.22 · USD 78.51 ↓0.39\n🧭 К рублю: евро подорожал, доллар подешевел.\n\n📊 <b>Пульс рынков</b>\nGold/oz н/д\n<i>Инфо-ориентир, не инвестрекомендация.</i>\n\n#Кипр #КурсыВалют #Рынки",
+      "archive_meta": {
+        "case": "stale_two_weeks",
+        "seed_cache": null,
+        "published": true,
+        "cache_after": "2026-11-20",
+        "receipts": [
+          "2026-12-04.json"
+        ],
+        "origin_zip_sha256": "58a00ecb1215dacc4737709e8b68fc6a730a96d8ef6d7d98d55500019b1b9df7",
+        "origin_render_member": "Cyprus_E1-R1-closure_evidence/before_after/raw/fx_before_after.json",
+        "origin_harness_member": "Cyprus_E1-R1-closure_evidence/repro/tools/fx_e1.py"
+      }
+    },
+    {
+      "id": "E1_unavailable",
+      "description": "EXISTING E1 archived raw fixture; original archive render is baseline only. No provider/Telegram reexecution.",
+      "input": {
+        "schema_version": "legacy-market-v1",
+        "origin": "LEGACY_FIXTURE",
+        "region": "cy",
+        "as_of_utc": "2026-12-04T10:10:00+02:00",
+        "edition_target": "2026-12-04",
+        "cbr": null,
+        "cbr_rates": null,
+        "crypto": null,
+        "gold": null,
+        "eur": null,
+        "eur_previous": null,
+        "eur_previous_date": null,
+        "ecb": null
+      },
+      "before": "💱 <b>Курсы валют | 1 EUR</b>\n• Данные временно недоступны\n\n📊 <b>Пульс рынков</b>\nGold/oz н/д\n<i>Инфо-ориентир, не инвестрекомендация.</i>\n\n#Кипр #КурсыВалют #Рынки",
+      "archive_meta": {
+        "case": "unavailable",
+        "seed_cache": null,
+        "published": true,
+        "cache_after": null,
+        "receipts": [
+          "2026-12-04.json"
+        ],
+        "origin_zip_sha256": "58a00ecb1215dacc4737709e8b68fc6a730a96d8ef6d7d98d55500019b1b9df7",
+        "origin_render_member": "Cyprus_E1-R1-closure_evidence/before_after/raw/fx_before_after.json",
+        "origin_harness_member": "Cyprus_E1-R1-closure_evidence/repro/tools/fx_e1.py"
+      }
+    },
+    {
+      "id": "E1_invalid_date_field",
+      "description": "EXISTING E1 archived raw fixture; original archive render is baseline only. No provider/Telegram reexecution.",
+      "input": {
+        "schema_version": "legacy-market-v1",
+        "origin": "LEGACY_FIXTURE",
+        "region": "cy",
+        "as_of_utc": "2026-12-04T10:10:00+02:00",
+        "edition_target": "2026-12-04",
+        "cbr": {
+          "Date": "garbage",
+          "PreviousDate": "2026-12-03T11:30:00+03:00",
+          "Timestamp": "2026-12-03T20:00:00+03:00",
+          "Valute": {
+            "USD": {
+              "Value": 78.5123,
+              "Previous": 78.9001
+            },
+            "EUR": {
+              "Value": 91.2345,
+              "Previous": 91.0102
+            },
+            "CNY": {
+              "Value": 10.8123,
+              "Previous": 10.8501
+            }
+          }
+        },
+        "cbr_rates": null,
+        "crypto": null,
+        "gold": null,
+        "eur": null,
+        "eur_previous": null,
+        "eur_previous_date": null,
+        "ecb": null
+      },
+      "before": "💱 <b>Курсы валют | 1 EUR</b>\nК ₽: EUR 91.23 ↑0.22 · USD 78.51 ↓0.39\n🧭 К рублю: евро подорожал, доллар подешевел.\n\n📊 <b>Пульс рынков</b>\nGold/oz н/д\n<i>Инфо-ориентир, не инвестрекомендация.</i>\n\n#Кипр #КурсыВалют #Рынки",
+      "archive_meta": {
+        "case": "invalid_date_field",
+        "seed_cache": null,
+        "published": true,
+        "cache_after": "2026-12-04",
+        "receipts": [
+          "2026-12-04.json"
+        ],
+        "origin_zip_sha256": "58a00ecb1215dacc4737709e8b68fc6a730a96d8ef6d7d98d55500019b1b9df7",
+        "origin_render_member": "Cyprus_E1-R1-closure_evidence/before_after/raw/fx_before_after.json",
+        "origin_harness_member": "Cyprus_E1-R1-closure_evidence/repro/tools/fx_e1.py"
+      }
+    },
+    {
+      "id": "FX_LEGACY_UNKNOWN",
+      "description": "SYNTHETIC legacy shapes; timestamp/source/nominal/contract absent; no classification",
+      "input": {
+        "schema_version": "legacy-market-v1",
+        "origin": "LEGACY_FIXTURE",
+        "region": "cy",
+        "as_of_utc": "2026-12-09T10:10:00+02:00",
+        "edition_target": "2026-12-09",
+        "cbr": null,
+        "cbr_rates": {
+          "as_of": "2026-12-09",
+          "EUR": {
+            "value": "91.23",
+            "delta": null
+          },
+          "USD": {
+            "value": "78.51",
+            "delta": "0.04"
+          }
+        },
+        "crypto": {
+          "bitcoin": {
+            "usd": "90000",
+            "usd_24h_change": "-10"
+          },
+          "ethereum": {
+            "usd": "1960",
+            "usd_24h_change": "-2"
+          }
+        },
+        "gold": {
+          "amount": "4010",
+          "symbol": "GC=F"
+        },
+        "eur": {
+          "USD": "1.14",
+          "GBP": "0.86",
+          "TRY": "53.14",
+          "ILS": "3.41"
+        },
+        "eur_previous": {
+          "USD": "1.1"
+        },
+        "eur_previous_date": "2026-12-01",
+        "ecb": null
+      },
+      "before": null
+    }
+  ]
+}
