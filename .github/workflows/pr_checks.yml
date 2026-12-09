@@ -67,6 +67,7 @@ jobs:
                            'socket.sendmsg', 'socket.bind', 'socket.listen', 'os.system',
                            'os.exec', 'os.posix_spawn') or event.startswith('subprocess.'):
                   attempts.append(event)
+                  print("R5 blocked audit event:", event, file=sys.stderr)
                   raise RuntimeError('R5_OFFLINE_FORBIDDEN: ' + event)
           
           sys.addaudithook(deny)
@@ -93,7 +94,14 @@ jobs:
           
           # Full weather module integration, not the AST-only facade in R5 tests.
           import test_night_minimum_forecast as fixture
-          import weather
+          import socket
+          from unittest.mock import patch
+          # urllib3 checks IPv6 support with a loopback bind during import.
+          # Emulate an IPv4-only offline host; the audit hook stays active.
+          with patch.object(socket, "has_ipv6", False):
+              import weather
+          if weather.requests is None:
+              raise SystemExit("R5 requests import failed")
           kw = dict(capture=fixture.CAPTURE, night_date=fixture.NIGHT,
                     as_of=fixture.AS_OF, max_age_seconds=900)
           replay = weather.diagnose_cyprus_night_forecast(fixture.BODY, **kw)
