@@ -135,6 +135,12 @@ jobs:
           print('R8.2 audited network/subprocess attempts:', len(attempts))
           if not result.wasSuccessful() or result.testsRun != 28 or attempts:
               raise SystemExit('R8.2 offline suite failed or count changed')
+          # Separate R8.3 suite: preserve all earlier diagnostic and integration counts.
+          suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_cyprus_shadow_capture_r83.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R8.3 audited network/subprocess attempts:', len(attempts))
+          if not result.wasSuccessful() or result.testsRun != 40 or attempts:
+              raise SystemExit('R8.3 offline suite failed or count changed')
           PY
 
       - name: Compile Cyprus modules and offline tests
