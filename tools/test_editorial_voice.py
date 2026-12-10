@@ -567,9 +567,10 @@ def test_evening_local_weather_variants_do_not_repeat_factual_nuance() -> None:
 
 
 def test_weekly_output_contains_meaning_block_and_keeps_facts() -> None:
+    from tools.test_cy_weekly_safety import island_fixture
     text = build_weekly_forecast(
         date(2026, 7, 1),
-        weather_payload=WEATHER,
+        weather_payload=island_fixture(WEATHER, date(2026, 7, 1)),
         air_data={"aqi": 125, "pm25": 20, "pm10": 69},
         sea_temps=[27.2, 28.1, 27.6],
         kp_tuple=(2.3, "спокойно", 123456, "fixture"),

@@ -757,6 +757,7 @@ def test_r10_actual_partial_week_illustration_and_same_payload():
         raise AssertionError('R10 unsafe photo admitted')
     reject(sample)  # Known AQI/haze information must not be hidden by calm photo.
     safe=sample.replace('AQI 36 (низкий) • PM₂.₅ 17 / PM₁₀ 55. Воздух неидеален: активность на улице короче, окна лучше закрывать в часы пыли/дымки.', 'AQI 25 (низкий) • PM₂.₅ 8 / PM₁₀ 20.').replace('• при пыли/дымке сокращать активность на улице;','• учитывать обновления прогноза;')
+    safe=safe.replace('Серф: зависит от фактической волны; скорее не главный сценарий недели.', photo._ROUTINE_SPORT[2])
     r=photo._r10_partial_illustration(safe,date(2026,11,2),{})
     assert r[:4]==('neutral','ПРОГНОЗ УТОЧНЯЕТСЯ','НЕТ ПОЛНЫХ ДАННЫХ','23–24°C'),r
     # A canonical partial-weather notice is exempt ONLY as an exact substring;
