@@ -4206,13 +4206,37 @@ async def main() -> None:
             extra=partial,
         )
 
+    # R6 stays out of image generation, dry-run, duplicate receipts and slot guards.
+    # The scheduled publisher has no registered source or approval in this candidate.
+    night_delivery = None
+    if use_format_v2 and os.getenv("CY_NIGHT_MINIMUM_R6") == "1":
+        from cyprus_night_minimum import prepare_night_delivery
+        night_delivery = prepare_night_delivery(
+            enabled=True, image_only=args.image_only_recovery, mode=mode,
+            base_date=dt.date.fromisoformat(base_date.to_date_string()),
+            target_date=text_target_date,
+            slot_date=(evening_cycle.slot_local_date if evening_cycle is not None
+                       else dt.date.fromisoformat(base_date.to_date_string())),
+            text=delivery_text, chunks=chunks, splitter=split_telegram_text,
+            clock=lambda: dt.datetime.now(dt.timezone.utc),
+        )
+        print(f"CY_NIGHT_MINIMUM_R6: {night_delivery.reason}")
+        if night_delivery.block is not None:
+            delivery_text = night_delivery.text
+            chunks = list(night_delivery.chunks)
+            if emma_delivery and emma_delivery.warning_attached:
+                if not warning_overlay_survives_telegram_split(delivery_text, chunks):
+                    raise SystemExit('CY_EMMA_WARNING_BLOCKED: TELEGRAM_SPLIT_INTEGRITY')
+            _CY_MORNING_FINAL_TEXT = delivery_text
+
     bot = Bot(token=TOKEN)
     _cy_morning_phase(
         "text_send_started",
         target_date=_CY_MORNING_TARGET_DATE,
         chat_type=chat_type,
         chunk_count=len(chunks),
-        final_text_length=len(final_result.text),
+        final_text_length=(len(delivery_text) if night_delivery and night_delivery.block
+                           else len(final_result.text)),
     )
     # No change to the OFF path or image-only recovery. A warning-bearing
     # send is fail-closed on expiry and missing acknowledgement per chunk.
@@ -4226,6 +4250,13 @@ async def main() -> None:
         {"before_chunk": _emma_before_chunk, "require_confirmed_ids": True}
         if emma_warning_send else {}
     )
+    if night_delivery is not None and night_delivery.block is not None:
+        def _night_before_chunk() -> None:
+            if emma_warning_send:
+                _emma_before_chunk()
+            if not night_delivery.fresh_at(dt.datetime.now(dt.timezone.utc)):
+                raise RuntimeError('CY_NIGHT_MINIMUM_R6_BLOCKED: EXPIRED_DURING_TEXT_SEND')
+        emma_send_kwargs = {"before_chunk": _night_before_chunk, "require_confirmed_ids": True}
     try:
         sent_message_ids = await _send_telegram_text_chunks(
             bot,

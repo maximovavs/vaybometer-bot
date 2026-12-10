@@ -123,6 +123,12 @@ jobs:
           print('R5 audited network/subprocess attempts:', len(attempts))
           if attempts:
               raise SystemExit('R5 offline audit failed')
+          # Separate R6 suite: do not change R5's exact 118+21 counts.
+          suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_cyprus_night_integration.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print('R6 audited network/subprocess attempts:', len(attempts))
+          if not result.wasSuccessful() or result.testsRun != 22 or attempts:
+              raise SystemExit('R6 offline suite failed or count changed')
           PY
 
       - name: Compile Cyprus modules and offline tests
