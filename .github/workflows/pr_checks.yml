@@ -279,3 +279,40 @@ jobs:
           python -B tools/test_cyprus_culture_review_integration.py
           python -B tools/test_cyprus_culture_v6_3_runtime.py
           python -B tools/test_cyprus_culture_v6_4_editorial.py
+
+      - name: Run signed collector commit tests offline
+        env:
+          GITHUB_TOKEN: ""
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: localhost,127.0.0.1
+        run: |
+          python -B - <<'PY'
+          from pathlib import Path
+          import sys
+          import unittest
+
+          if sys.version_info[:2] != (3, 11):
+              raise SystemExit('Python 3.11 required')
+          attempts = []
+
+          def deny(event, args):
+              if event in ('socket.connect', 'socket.getaddrinfo', 'socket.gethostbyname',
+                           'socket.gethostbyaddr', 'socket.getnameinfo', 'socket.sendto',
+                           'socket.sendmsg', 'socket.bind', 'socket.listen', 'os.system',
+                           'os.exec', 'os.posix_spawn', 'os.fork', 'os.forkpty',
+                           'urllib.Request') or event.startswith('subprocess.'):
+                  attempts.append(event)
+                  print('Signed collector blocked audit event:', event, file=sys.stderr)
+                  raise RuntimeError('SIGNED_COLLECTOR_OFFLINE_FORBIDDEN: ' + event)
+
+          # GitHub transport and local Git are mocked; any real request or subprocess fails.
+          sys.path.insert(0, str(Path.cwd() / 'tools'))
+          sys.addaudithook(deny)
+          suite = unittest.defaultTestLoader.loadTestsFromName('test_signed_collector_commit')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          print('Signed collector audited network/subprocess attempts:', len(attempts))
+          if not result.wasSuccessful() or result.testsRun != 56 or attempts:
+              raise SystemExit('Signed collector offline suite failed or count changed')
+          PY
