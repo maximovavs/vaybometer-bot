@@ -1,0 +1,131 @@
+name: Cyprus isolated signature probe R1
+'on':
+  push:
+    branches:
+      - diag/cy-signed-collector-r12-signature
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: cy-signed-collector-r12-signature
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'maximovavs/vaybometer-bot' && github.ref == 'refs/heads/diag/cy-signed-collector-r12-signature' && github.event.created == true && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: ONE isolated signature mutation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          import base64, hashlib, json, os, re, sys
+          import urllib.error, urllib.request
+
+          REPO = 'maximovavs/vaybometer-bot'
+          BRANCH = 'diag/cy-signed-collector-r12-signature'
+          REF = 'refs/heads/' + BRANCH
+          BASE = '5fd502f2d1ab5869d85383709c085f153e9c1514'
+          TREE = '81b00108ff63f5c106e1976c004ffed1c04ff487'
+          PR_HEAD = '39ac40a8422b863f155ad9560344809e06cf660c'
+          WORKFLOW = '.github/workflows/signed_collector_signature_probe.yml'
+          MARKER = 'diagnostics/signed_collector_signature_r12.txt'
+          BYTES = b'Cyprus signed collector R1.2 signature probe\n'
+          B64 = base64.b64encode(BYTES).decode('ascii')
+          API = 'https://api.github.com'
+          ROOT = '/repos/' + REPO
+
+          class Stop(Exception):
+              pass
+
+          def require(ok, code):
+              if not ok:
+                  raise Stop(code)
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  raise Stop('REDIRECT_FORBIDDEN')
+
+          class Transport:
+              def __init__(self, token):
+                  require(bool(token), 'TOKEN_MISSING')
+                  self.token = token
+                  self.opener = urllib.request.build_opener(NoRedirect())
+              def request(self, path, payload=None, absent=False):
+                  req = urllib.request.Request(API + path,
+                      data=None if payload is None else json.dumps(payload).encode(),
+                      headers={'Authorization': 'Bearer ' + self.token,
+                               'Accept': 'application/vnd.github+json',
+                               'Content-Type': 'application/json',
+                               'User-Agent': 'cy-signature-probe-r1'},
+                      method='GET' if payload is None else 'POST')
+                  try:
+                      with self.opener.open(req, timeout=30) as resp:
+                          require(resp.status == 200, 'HTTP_STATUS')
+                          return json.load(resp)
+                  except urllib.error.HTTPError as exc:
+                      if absent and exc.code == 404:
+                          return None
+                      raise Stop('HTTP_ERROR') from None
+                  except Exception:
+                      raise Stop('TRANSPORT_OR_RESPONSE_ERROR') from None
+
+          def guards(env, event, api):
+              sha = env.get('GITHUB_SHA', '')
+              require(bool(re.fullmatch('[0-9a-f]{40}', sha)), 'SHA_INVALID')
+              require(env.get('GITHUB_REPOSITORY') == REPO and env.get('GITHUB_REF') == REF
+                      and env.get('GITHUB_EVENT_NAME') == 'push' and env.get('GITHUB_RUN_ATTEMPT') == '1', 'CONTEXT')
+              require(event.get('ref') == REF and event.get('created') is True
+                      and event.get('deleted') is False and event.get('before') == '0'*40
+                      and event.get('after') == sha and event.get('repository', {}).get('full_name') == REPO, 'EVENT')
+              main = api.request(ROOT + '/branches/main')['commit']
+              require(main['sha'] == BASE and main['commit']['tree']['sha'] == TREE
+                      and main['commit']['verification']['verified'] is True
+                      and main['commit']['verification']['reason'] == 'valid', 'MAIN_DRIFT')
+              pr = api.request(ROOT + '/pulls/142')
+              require(pr['state'] == 'open' and pr['draft'] is True and pr['head']['sha'] == PR_HEAD
+                      and pr['base']['sha'] == BASE, 'PR_DRIFT')
+              setup = api.request(ROOT + '/commits/' + sha)
+              require(setup['sha'] == sha and [p['sha'] for p in setup['parents']] == [BASE], 'SETUP_PARENT')
+              require([(f['filename'], f['status']) for f in setup['files']] == [(WORKFLOW, 'added')], 'SETUP_SCOPE')
+              require(api.request(ROOT + '/git/ref/heads/' + BRANCH)['object']['sha'] == sha, 'HEAD_DRIFT')
+              require(api.request(ROOT + '/contents/' + MARKER + '?ref=' + sha, absent=True) is None, 'MARKER_EXISTS')
+              return sha
+
+          def run(env, event, api):
+              sha = guards(env, event, api)
+              query = 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }'
+              payload = {'query': query, 'variables': {'input': {'branch': {'repositoryNameWithOwner': REPO, 'branchName': BRANCH},
+                  'expectedHeadOid': sha, 'message': {'headline': 'Diagnostic: isolated signature probe R1'},
+                  'fileChanges': {'additions': [{'path': MARKER, 'contents': B64}]}}}}
+              print('MUTATION_ATTEMPT=1', flush=True)
+              response = api.request('/graphql', payload)
+              require(not response.get('errors'), 'GRAPHQL_ERROR')
+              oid = response['data']['createCommitOnBranch']['commit']['oid']
+              require(isinstance(oid, str) and bool(re.fullmatch('[0-9a-f]{40}', oid)) and oid != sha, 'OID_INVALID')
+              print('RESULT_OID=' + oid, flush=True)
+              c = api.request(ROOT + '/commits/' + oid)
+              require(c['sha'] == oid and [p['sha'] for p in c['parents']] == [sha], 'RESULT_PARENT')
+              require([(f['filename'], f['status']) for f in c['files']] == [(MARKER, 'added')], 'RESULT_SCOPE')
+              data = api.request(ROOT + '/contents/' + MARKER + '?ref=' + oid)
+              blob = hashlib.sha1(b'blob ' + str(len(BYTES)).encode() + b'\0' + BYTES).hexdigest()
+              require(data['encoding'] == 'base64' and base64.b64decode(data['content']) == BYTES
+                      and data['sha'] == blob and c['files'][0]['sha'] == blob, 'MARKER_BYTES')
+              require(api.request(ROOT + '/git/ref/heads/' + BRANCH)['object']['sha'] == oid, 'RESULT_HEAD')
+              require(c['commit']['verification']['verified'] is True and c['commit']['verification']['reason'] == 'valid', 'COMMIT_NOT_VERIFIED')
+              print('SIGNATURE_PROBE_PASS verified=true reason=valid', flush=True)
+
+          if __name__ == '__main__':
+              try:
+                  with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
+                      event = json.load(f)
+                  run(os.environ, event, Transport(os.environ.get('GITHUB_TOKEN', '')))
+              except Stop as exc:
+                  print('STOP: ' + str(exc), file=sys.stderr)
+                  sys.exit(1)
+              except Exception:
+                  print('STOP: UNEXPECTED_RESPONSE_OR_CONTEXT', file=sys.stderr)
+                  sys.exit(1)
+          PYCODE
