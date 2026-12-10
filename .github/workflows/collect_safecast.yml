@@ -175,27 +175,10 @@ jobs:
           PY
 
       - name: Commit & push if changed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         shell: bash
-        run: |
-          set -e
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          # показать индекс, но без добавления — чтобы diff отработал и при новом файле
-          git add -N data/safecast_cy.json >/dev/null 2>&1 || true
-
-          if ! git diff --quiet -- data/safecast_cy.json; then
-            git add data/safecast_cy.json || git add data/safecast_cy.json
-            # аккуратный rebase с stash, если параллельно были коммиты
-            git stash push -u -m "pre-rebase" || true
-            git pull --rebase || true
-            git stash pop || true
-            git add data/safecast_cy.json || git add data/safecast_cy.json
-            git commit -m "safecast(cy): update data/safecast_cy.json"
-            git push
-          else
-            echo "No changes in data/safecast_cy.json"
-          fi
+        run: python tools/signed_collector_commit.py safecast
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
