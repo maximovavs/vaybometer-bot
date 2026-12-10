@@ -51,7 +51,8 @@ async def simulate(slot:str, bank:Path, version:str, root:Path, day:date, *, eve
         weather_receipt_dir=wd,fx_receipt_dir=fd,quiz_receipt_dir=qd,
         # Inside each natural slot's local publication window (evening 14:10, FX 10:10).
         now=datetime.combine(day,time(14,11) if slot=='evening_general' else time(10,11),tzinfo=ZoneInfo('Asia/Nicosia')),
-        send_poll=stub,run_id='offline',run_attempt='1')
+        send_poll=stub,run_id='offline',run_attempt='1',
+        cycle_env={'CY_FX_SLOT_DATE':day.isoformat()} if slot=='fx_economy' else None)
 
 
 def test_default_v5_unchanged():

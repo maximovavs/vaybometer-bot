@@ -348,7 +348,7 @@ def _deliver_quiz(root: Path, *, schedule: str, clock, weather_dir: Path | None 
         slot=slot, enabled=True, event_name=event, event_schedule=schedule, chat_id="777", token="x",
         bank_path=BANK, bank_version=BANK_VERSION, anchor_date_text="2026-10-07",
         weather_receipt_dir=weather_dir or (root / "text-receipts"), fx_receipt_dir=root / "fx",
-        quiz_receipt_dir=root / "quiz", send_poll=send_poll, clock=clock, cycle_env=cycle_env,
+        quiz_receipt_dir=root / "quiz", send_poll=send_poll, clock=clock, cycle_env=cycle_env, run_attempt="1" if slot=="fx_economy" else "",
     ))
     return result, sends
 
@@ -778,7 +778,8 @@ def manual_dispatch_morning_and_fx_are_unchanged() -> None:
         (fx_dir / "2026-10-13.json").write_text(json.dumps({"publication_date": "2026-10-13", "chat_type": "production",
                                                             "telegram_message_id": 2, "sent_at_utc": "x"}), "utf-8")
         result, sends = _deliver_quiz(root, schedule="10 10 * * *", slot="fx_economy",
-                                      clock=Clock(local(2026, 10, 13, 10, 13)))
+                                      clock=Clock(local(2026, 10, 13, 10, 13)),
+                                      cycle_env={"CY_FX_SLOT_DATE":"2026-10-13"})
         assert result["result"] == "quiz_sent" and len(sends) == 1
         assert Path(result["receipt_path"]).name == "2026-10-13.json"
         record = json.loads(Path(result["receipt_path"]).read_text("utf-8"))
