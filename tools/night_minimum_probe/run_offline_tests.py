@@ -14,7 +14,7 @@ def guard(event, args):
 def main():
     sys.addaudithook(guard)
     root = pathlib.Path(__file__).resolve().parents[2]
-    suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_night_minimum_probe.py')
+    suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_night_minimum_*.py')
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     print('Network attempts:', len(attempts))
     return 0 if result.wasSuccessful() and not attempts else 1

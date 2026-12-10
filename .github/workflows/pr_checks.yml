@@ -31,6 +31,100 @@ jobs:
             "Pillow>=10,<12" \
             "python-telegram-bot>=20,<21"
 
+      - name: Run Night Minimum R5 diagnostics offline
+        env:
+          OPENAI_API_KEY: ""
+          GEMINI_API_KEY: ""
+          GROQ_API_KEY: ""
+          TELEGRAM_TOKEN: ""
+          TELEGRAM_BOT_TOKEN: ""
+          TELEGRAM_TOKEN_CY: ""
+          POLLINATIONS_TOKEN: ""
+          POLLINATIONS_API_KEY: ""
+          METEOGATE_API_KEY: ""
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          ALL_PROXY: http://127.0.0.1:9
+          NO_PROXY: localhost,127.0.0.1
+        run: |
+          python -B - <<'PY'
+          import contextlib
+          import io
+          import json
+          from pathlib import Path
+          import runpy
+          import sys
+          import unittest
+          
+          if sys.version_info[:2] != (3, 11):
+              raise SystemExit('Python 3.11 required')
+          root = Path.cwd()
+          attempts = []
+          
+          def deny(event, args):
+              if event in ('socket.connect', 'socket.getaddrinfo', 'socket.gethostbyname',
+                           'socket.gethostbyaddr', 'socket.getnameinfo', 'socket.sendto',
+                           'socket.sendmsg', 'socket.bind', 'socket.listen', 'os.system',
+                           'os.exec', 'os.posix_spawn') or event.startswith('subprocess.'):
+                  attempts.append(event)
+                  print("R5 blocked audit event:", event, file=sys.stderr)
+                  raise RuntimeError('R5_OFFLINE_FORBIDDEN: ' + event)
+          
+          sys.addaudithook(deny)
+          # Run the unchanged R5 diagnostic runner and require its exact test count.
+          log = io.StringIO()
+          with contextlib.redirect_stderr(log):
+              try:
+                  runpy.run_path(str(root/'tools/night_minimum_probe/run_offline_tests.py'),
+                                 run_name='__main__')
+              except SystemExit as exc:
+                  code = exc.code
+              else:
+                  code = 1
+          print(log.getvalue(), end='')
+          if code != 0 or 'Ran 118 tests in ' not in log.getvalue() or attempts:
+              raise SystemExit('R5 diagnostic runner failed or count changed')
+          
+          # Original R4 test bytes are unchanged; import its original module name.
+          sys.path.insert(0, str(root/'tools/night_minimum_probe'))
+          suite = unittest.defaultTestLoader.discover(str(root/'tests'), pattern='test_forecast_window.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun != 21 or attempts:
+              raise SystemExit('R4 original tests failed or count changed')
+          
+          # Full weather module integration, not the AST-only facade in R5 tests.
+          import test_night_minimum_forecast as fixture
+          import socket
+          from unittest.mock import patch
+          # urllib3 checks IPv6 support with a loopback bind during import.
+          # Emulate an IPv4-only offline host; the audit hook stays active.
+          with patch.object(socket, "has_ipv6", False):
+              import weather
+          if weather.requests is None:
+              raise SystemExit("R5 requests import failed")
+          kw = dict(capture=fixture.CAPTURE, night_date=fixture.NIGHT,
+                    as_of=fixture.AS_OF, max_age_seconds=900)
+          replay = weather.diagnose_cyprus_night_forecast(fixture.BODY, **kw)
+          assert replay == fixture.run()
+          assert replay['sample_count'] == replay['expected_samples'] == 15
+          assert replay['forecast_sample_min_c'] == 4.3
+          assert replay['publication_eligible'] is False
+          assert replay['night_minimum_c'] is None
+          assert replay['road_ice_status'] == replay['frost_status'] == 'UNKNOWN'
+          assert replay['model_run_time'] is None
+          kw['as_of'] = fixture.RETRIEVED + fixture.timedelta(seconds=901)
+          stale = weather.diagnose_cyprus_night_forecast(fixture.BODY, **kw)
+          assert stale['forecast_sample_min_c'] is None
+          assert stale['quality_status'] == 'UNQUALIFIED'
+          assert stale['publication_eligible'] is False
+          assert stale['reason'] == 'CAPTURE_FRESHNESS_UNVERIFIED'
+          print('R5 full weather replay:', json.dumps(replay, sort_keys=True))
+          print('R5 stale capture rejection: PASS')
+          print('R5 audited network/subprocess attempts:', len(attempts))
+          if attempts:
+              raise SystemExit('R5 offline audit failed')
+          PY
+
       - name: Compile Cyprus modules and offline tests
         run: |
           python -m compileall -q \

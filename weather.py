@@ -400,6 +400,19 @@ def _normalize_times(payload: Dict[str, Any], tz_name: str) -> Dict[str, Any]:
     return payload
 
 
+def diagnose_cyprus_night_forecast(raw_body, *, capture, night_date, as_of, max_age_seconds):
+    """Diagnostic-only entry point for original UTC Unix-time response bytes.
+
+    Call before _normalize_times, never on a normalized forecast or daily
+    aggregate. No fetch, cache read, fallback, or publication is performed.
+    Legacy get_weather() and its time normalization are unchanged.
+    """
+    from tools.night_minimum_probe.forecast_window import diagnose_capture
+
+    return diagnose_capture(raw_body, capture=capture, night_date=night_date,
+                            as_of=as_of, max_age_seconds=max_age_seconds)
+
+
 def _is_error_payload(obj: Any) -> bool:
     if not isinstance(obj, dict):
         return True
