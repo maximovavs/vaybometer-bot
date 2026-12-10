@@ -1426,26 +1426,34 @@ def _pick(d: Dict[str, Any], *keys, default=None):
     return default
 
 
-def _hourly_times(wm: Dict[str, Any]) -> List[pendulum.DateTime]:
+def _hourly_times(wm: Dict[str, Any]) -> List[Optional[pendulum.DateTime]]:
+    """Parsed hourly timestamps, index-aligned with the parallel hourly arrays.
+
+    An unparseable timestamp stays in place as None: callers read
+    ``hourly[key][i]`` with these indices, so dropping an entry would shift
+    every later value onto another hour.
+    """
     hourly = wm.get("hourly") or {}
     times = hourly.get("time") or hourly.get("time_local") or hourly.get("timestamp") or []
-    out: List[pendulum.DateTime] = []
+    out: List[Optional[pendulum.DateTime]] = []
     for t in times:
         try:
             out.append(pendulum.parse(str(t)))
         except Exception:
-            continue
+            out.append(None)
     return out
 
 
 def _nearest_index_for_day(
-    times: List[pendulum.DateTime], date_obj: pendulum.Date, prefer_hour: int, tz: pendulum.Timezone
+    times: List[Optional[pendulum.DateTime]], date_obj: pendulum.Date, prefer_hour: int, tz: pendulum.Timezone
 ) -> Optional[int]:
     if not times:
         return None
     target = pendulum.datetime(date_obj.year, date_obj.month, date_obj.day, prefer_hour, 0, tz=tz)
     best_i, best_diff = None, None
     for i, dt_i in enumerate(times):
+        if dt_i is None:
+            continue
         try:
             dt_local = dt_i.in_tz(tz)
         except Exception:
@@ -1490,6 +1498,8 @@ def _tomorrow_hourly_indices(wm: Dict[str, Any], tz: pendulum.Timezone) -> List[
 
     idxs: List[int] = []
     for i, dt_i in enumerate(times):
+        if dt_i is None:
+            continue
         try:
             if dt_i.in_tz(tz).date() == tom:
                 idxs.append(i)
@@ -1506,6 +1516,8 @@ def _today_hourly_indices(wm: Dict[str, Any], tz: pendulum.Timezone) -> List[int
 
     idxs: List[int] = []
     for i, dt_i in enumerate(times):
+        if dt_i is None:
+            continue
         try:
             if dt_i.in_tz(tz).date() == day:
                 idxs.append(i)
