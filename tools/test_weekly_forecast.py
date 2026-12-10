@@ -32,6 +32,8 @@ from send_weekly_forecast import (  # noqa: E402
 )
 
 
+from tools.test_cy_weekly_safety import island_fixture, sourced_fixture, TESTS as CY_SAFETY_TESTS
+
 WEATHER = {
     "daily": {
         "time": [
@@ -102,7 +104,7 @@ def _with_module(name: str, module: ModuleType, callback):
 def _base_text(extra_paths: list[Path] | None = None) -> str:
     return build_weekly_forecast(
         date(2026, 7, 1),
-        weather_payload=WEATHER,
+        weather_payload=island_fixture(WEATHER, date(2026, 7, 1)),
         air_data=AIR,
         sea_temps=[27.2, 28.1, 27.6],
         kp_tuple=KP,
@@ -129,7 +131,7 @@ def test_weekly_forecast_structure_without_optional_config() -> None:
     assert "короткие утренние окна" not in text
     assert "идеально" not in text.lower()
     assert "Кайт/винг: подходящие окна по спотам не подтверждены; порывы и направление проверить до выхода." in text
-    assert "Серф: зависит от фактической волны; скорее не главный сценарий недели." in text
+    assert "Серф: окна не подтверждены; то же для виндсёрфа — проверить ветер и волну на месте." in text
     assert "🏭 Воздух сейчас" in text
     assert "Текущий снимок воздуха:" in text
     assert "🧲 Космопогода сейчас" in text
@@ -180,14 +182,14 @@ def test_weekly_forecast_keeps_stronger_kite_warning_for_high_gusts() -> None:
     weather["daily"]["wind_gusts_10m_max"] = [16, 17, 18, 16, 17, 18, 16]
     text = build_weekly_forecast(
         date(2026, 7, 1),
-        weather_payload=weather,
+        weather_payload=island_fixture(weather, date(2026, 7, 1)),
         air_data=AIR,
         sea_temps=[27.2, 28.1, 27.6],
         kp_tuple=KP,
         lunar_data=LUNAR,
         astro_events_paths=[Path("__missing_astro_events.json")],
     )
-    assert "Кайт/винг: только опытным; порывы могут быть резкими." in text
+    assert "только опытным" not in text and "сильные порывы" in text
     assert text.splitlines()[-1] == "#Кипр #Погода #ВайбНедели #Море #КачествоВоздуха #Космопогода"
 
 
@@ -204,8 +206,8 @@ def test_weekly_water_safety_requires_spot_evidence_even_when_week_complete() ->
         assert "SUP: безопасность по спотам и времени не подтверждена" in lines[0]
         assert "короткие утренние окна" not in "\n".join(lines)
         assert "Кайт/винг: рабочие окна" not in "\n".join(lines)
-        assert "Серф: зависит от фактической волны" in lines[2]
-    assert "только опытным; порывы могут быть резкими" in weekly_module._water_sport_lines(
+        assert "Серф: окна не подтверждены" in lines[2] and "виндсёрф" in lines[2]
+    assert "только опытным; порывы могут быть резкими" not in weekly_module._water_sport_lines(
         {"coverage_complete": True, "gust_max": 25.0}
     )[1]
 
@@ -268,11 +270,12 @@ def test_weekly_weather_preserves_island_extremes() -> None:
     payload = {
         "Limassol": city_weather(tmax=41),
         "Pafos": city_weather(tmin=16),
-        "Ayia Napa": city_weather(wind=17),
+        "Paralimni": city_weather(wind=17, gust=18),
         "Larnaca": city_weather(gust=24),
         "Nicosia": city_weather(uv=12),
         "Troodos": city_weather(code=61),
     }
+    payload = {name: sourced_fixture(p, date(2026, 7, 1)) for name, p in payload.items()}
     metrics = _weather_metrics_for_payload(payload, date(2026, 7, 1))
     assert metrics["tmax_max"] == 41
     assert metrics["tmin_min"] == 16
@@ -523,6 +526,7 @@ def test_weekly_partial_city_cannot_make_island_complete() -> None:
     }
     payload = {name: complete for name, _coords in EXPECTED_ISLAND_POINTS}
     payload["Troodos"] = partial
+    payload = {name: sourced_fixture(p, date(2026, 7, 6)) for name, p in payload.items()}
     metrics = weekly_module._weather_metrics_for_payload(payload, date(2026, 7, 6))
     assert metrics["coverage_complete"] is False
     text = build_weekly_forecast(
@@ -557,9 +561,9 @@ def _snapshot_days_fixture(*, temp_shift: float = 0.0, rainy_days: int = 2, wind
     ]
 
 def _snapshot_candidate_fixture(**kwargs) -> dict:
-    return snapshot_module.build_snapshot_candidate(region="cyprus",week_start=date(2026,7,6),weather_days=_snapshot_days_fixture(**kwargs),
+    return dict(snapshot_module.build_snapshot_candidate(region="cyprus",week_start=date(2026,7,6),weather_days=_snapshot_days_fixture(**kwargs),
         weather_coverage_days=7,weather_coverage_complete=True,sea_temps=[27.0]*len(weekly_module.SEA_POINTS),
-        expected_sea_samples=len(weekly_module.SEA_POINTS),generated_at_utc="2026-07-04T19:00:00Z")
+        expected_sea_samples=len(weekly_module.SEA_POINTS),generated_at_utc="2026-07-04T19:00:00Z"), weather_evidence_contract=snapshot_module.WEATHER_EVIDENCE_CONTRACT_CY)
 
 def _authoritative_snapshot(candidate: dict, message_id: int = 101) -> dict:
     return snapshot_module.finalize_snapshot(candidate,message_id,published_at_utc="2026-07-04T19:05:00Z")
@@ -567,9 +571,9 @@ def _authoritative_snapshot(candidate: dict, message_id: int = 101) -> dict:
 def _previous_candidate(**kwargs) -> dict:
     from datetime import timedelta
     days=[dict(day,date=(date(2026,6,29)+timedelta(days=i)).isoformat()) for i,day in enumerate(_snapshot_days_fixture(**kwargs))]
-    return snapshot_module.build_snapshot_candidate(region="cyprus",week_start=date(2026,6,29),weather_days=days,
+    return dict(snapshot_module.build_snapshot_candidate(region="cyprus",week_start=date(2026,6,29),weather_days=days,
         weather_coverage_days=7,weather_coverage_complete=True,sea_temps=[26.0]*len(weekly_module.SEA_POINTS),
-        expected_sea_samples=len(weekly_module.SEA_POINTS),generated_at_utc="2026-06-27T19:00:00Z")
+        expected_sea_samples=len(weekly_module.SEA_POINTS),generated_at_utc="2026-06-27T19:00:00Z"), weather_evidence_contract=snapshot_module.WEATHER_EVIDENCE_CONTRACT_CY)
 
 def test_weekly_snapshot_serialization_and_validation() -> None:
     authoritative=_authoritative_snapshot(_snapshot_candidate_fixture())
@@ -680,12 +684,12 @@ def test_weekly_snapshot_authority_follows_production_text_success() -> None:
     assert _run_snapshot_authority_case(production=False) is False
 
 def test_weekly_first_run_without_history_has_no_delta_block() -> None:
-    text=build_weekly_forecast(date(2026,7,1),weather_payload=WEATHER,air_data=AIR,sea_temps=[27.2,28.1,27.6],kp_tuple=KP,lunar_data=LUNAR,
+    text=build_weekly_forecast(date(2026,7,1),weather_payload=island_fixture(WEATHER, date(2026, 7, 1)),air_data=AIR,sea_temps=[27.2,28.1,27.6],kp_tuple=KP,lunar_data=LUNAR,
         astro_events_paths=[Path("__missing_astro_events.json")],delta_lines=[])
     assert "↔️ К прошлому недельному прогнозу" not in text
 
 def test_weekly_delta_block_is_compact_and_forecast_labeled() -> None:
-    text=build_weekly_forecast(date(2026,7,1),weather_payload=WEATHER,air_data=AIR,sea_temps=[27.2,28.1,27.6],kp_tuple=KP,lunar_data=LUNAR,
+    text=build_weekly_forecast(date(2026,7,1),weather_payload=island_fixture(WEATHER, date(2026, 7, 1)),air_data=AIR,sea_temps=[27.2,28.1,27.6],kp_tuple=KP,lunar_data=LUNAR,
         astro_events_paths=[Path("__missing_astro_events.json")],delta_lines=["Температура: новый недельный прогноз заметно теплее.","Осадки: новый прогноз заметно суше."])
     assert "↔️ К прошлому недельному прогнозу" in text and "фактически была" not in text
 
@@ -728,6 +732,7 @@ def main() -> None:
         test_weekly_send_orders_cover_before_text_without_network,
         test_weekly_send_survives_cover_render_failure,
         test_weekly_send_survives_image_send_failure,
+        *CY_SAFETY_TESTS,
     )
     for check in checks:
         check()

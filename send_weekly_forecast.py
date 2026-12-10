@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import sys
@@ -19,6 +20,7 @@ from editorial_voice import build_weekly_meaning
 from settings_cy import INLAND_CITIES, MARINE_CITIES
 from weekly_cover import render_weekly_cover
 from weekly_snapshot import (
+    WEATHER_EVIDENCE_CONTRACT_CY,
     build_snapshot_candidate as _make_weekly_snapshot,
     derive_delta_lines,
     finalize_snapshot,
@@ -76,7 +78,8 @@ def _num(value: Any) -> float | None:
     try:
         if value in (None, "", "н/д"):
             return None
-        return float(str(value).replace(",", "."))
+        number = float(str(value).replace(",", "."))
+        return number if math.isfinite(number) else None
     except Exception:
         return None
 
@@ -143,7 +146,7 @@ def _fetch_sea_temps() -> list[float]:
             value = get_sst(*coords)
         except Exception:
             value = None
-        if isinstance(value, (int, float)):
+        if _weekly_number(value) is not None:
             temps.append(float(value))
     return temps
 
@@ -157,152 +160,251 @@ def _fetch_kp() -> tuple[float | None, str, int | None, str]:
         return None, "н/д", None, "n/d"
 
 
+# Weekly thresholds already in this Cyprus publisher; the two severe wind
+# thresholds are the established Cyprus Hazard-Score forecast signals (not
+# new scoring rules, official warnings, or spot-level marine permissions).
+_WEEKLY_HOT_C = 33
+_WEEKLY_UV_HIGH = 6
+_WEEKLY_WIND_CAUTION_MS = 10
+_WEEKLY_SEVERE_WIND_MS = 13
+_WEEKLY_SEVERE_GUST_MS = 15
+_WEEKLY_RAIN_PROB = 40
+_WEEKLY_WMO_HAZARDS = {
+    56: "ледяная морось", 57: "сильная ледяная морось",
+    65: "сильный дождь", 66: "ледяной дождь", 67: "сильный ледяной дождь",
+    75: "сильный снег", 82: "сильный ливень", 86: "сильный снежный ливень",
+    95: "гроза", 96: "гроза с градом", 99: "гроза с градом",
+}
+_WEEKLY_WMO_CODES = ({0, 1, 2, 3, 45, 48, 51, 53, 55, 61, 63, 71, 73, 77, 80, 81, 85}
+                     | set(_WEEKLY_WMO_HAZARDS))
+_WEEKLY_CITY_RU = {"Limassol": "Лимассол", "Pafos": "Пафос", "Paralimni": "Паралимни",
+                   "Larnaca": "Ларнака", "Nicosia": "Никосия", "Troodos": "Тродос"}
+_WEEKLY_FIELDS = {
+    "tmax": (("temperature_2m_max",), "temperature", {"°C", "celsius"}),
+    "tmin": (("temperature_2m_min",), "temperature", {"°C", "celsius"}),
+    "wind": (("wind_speed_10m_max", "windspeed_10m_max"), "wind_speed", {"m/s"}),
+    "gust": (("wind_gusts_10m_max", "windgusts_10m_max"), "wind_speed", {"m/s"}),
+    "rain_prob": (("precipitation_probability_max",), "precipitation_probability", {"%"}),
+    "precip_sum": (("precipitation_sum",), "precipitation", {"mm"}),
+    "code": (("weathercode", "weather_code"), None, {"wmo code", "wmo"}),
+    "uv": (("uv_index_max",), None, {"", "index", "1"}),
+}
+
+
+def _weekly_number(value: Any) -> float | None:
+    if type(value) not in (int, float):
+        return None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except (OverflowError, ValueError):
+        return None
+
+
+def _weekly_dates_and_meta(payload: dict[str, Any], start: date) -> tuple[list[str], dict[str, Any]]:
+    """Use the real Open-Meteo weekly range contract; no timestamp truncation."""
+    if not isinstance(payload, dict):
+        return [], {}
+    daily, meta = payload.get("daily"), payload.get("_weekly_meta")
+    if not isinstance(daily, dict) or not isinstance(meta, dict):
+        return [], {}
+    expected = [d.isoformat() for d in _week_dates(start)]
+    dates = daily.get("time", daily.get("date"))
+    if (meta.get("provider") != "open-meteo"
+            or meta.get("requested_start") != expected[0]
+            or meta.get("requested_end") != expected[-1]
+            or not isinstance(dates, list)
+            or any(not isinstance(d, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in dates)
+            or ("time" in daily and "date" in daily and daily["time"] != daily["date"])
+            or meta.get("returned_dates") != dates):
+        return [], {}
+    return dates, meta
+
+
+def _weekly_field(payload: dict[str, Any], meta: dict[str, Any], key: str, count: int) -> list[Any]:
+    aliases, normalized_key, allowed = _WEEKLY_FIELDS[key]
+    daily = payload["daily"]
+    series = [daily[name] for name in aliases if name in daily]
+    if (not series or any(not isinstance(v, list) or len(v) != count for v in series)
+            or any(v != series[0] or any(type(a) is bool or type(b) is bool
+                    for a, b in zip(v, series[0])) for v in series[1:])):
+        return [None] * count
+    # Source units and normalized declarations must agree; conflicting aliases
+    # are not silently preferred. UV and WMO have fixed Open-Meteo semantics.
+    raw_units = payload.get("daily_units", {})
+    source_units = meta.get("source_daily_units", {})
+    normalized = meta.get("normalized_units", {})
+    # Missing/malformed unrelated normalized units must not erase a WMO hazard.
+    if normalized_key is not None and not all(isinstance(u, dict) for u in (raw_units, source_units, normalized)):
+        return [None] * count
+    declarations = [u[name] for u in (raw_units, source_units) if isinstance(u, dict)
+                    for name in aliases if name in u]
+    if normalized_key is not None and normalized_key in normalized:
+        declarations.append(normalized[normalized_key])
+    if ((normalized_key is not None and not declarations)
+            or any(not isinstance(u, str) or u not in allowed for u in declarations)
+            or (key == "code" and meta.get("weather_code_system") != "wmo")):
+        return [None] * count
+    result = []
+    for value in series[0]:
+        number = _weekly_number(value)
+        if key == "code":
+            result.append(value if type(value) is int and value in _WEEKLY_WMO_CODES else None)
+        elif (number is None or (key not in ("tmax", "tmin") and number < 0)
+              or (key == "rain_prob" and number > 100)):
+            result.append(None)
+        else:
+            result.append(number)
+    return result
+
+
 def _daily_rows(weather_payload: dict[str, Any], start: date) -> list[dict[str, Any]]:
-    daily = weather_payload.get("daily") if isinstance(weather_payload, dict) else {}
-    if not isinstance(daily, dict):
+    dates, meta = _weekly_dates_and_meta(weather_payload, start)
+    if not dates:
         return []
-    times = daily.get("time") or daily.get("date") or []
-    dates = _week_dates(start)
-    if not isinstance(times, list) or not times:
-        return []
-    normalized_times = [str(item)[:10] for item in times]
-
-    def arr(name: str) -> list[Any]:
-        value = daily.get(name) or []
-        return value if isinstance(value, list) else []
-
-    keys = {
-        "tmax": ("temperature_2m_max",),
-        "tmin": ("temperature_2m_min",),
-        "wind": ("wind_speed_10m_max", "windspeed_10m_max"),
-        "gust": ("wind_gusts_10m_max", "windgusts_10m_max"),
-        "wave": ("wave_height_max", "wave_height", "wave_max"),
-        "rain_prob": ("precipitation_probability_max",),
-        "precip_sum": ("precipitation_sum",),
-        "code": ("weathercode", "weather_code"),
-        "uv": ("uv_index_max",),
-    }
-    arrays: dict[str, list[Any]] = {}
-    for out_key, aliases in keys.items():
-        arrays[out_key] = []
-        for alias in aliases:
-            arrays[out_key] = arr(alias)
-            if arrays[out_key]:
-                break
-
-    rows: list[dict[str, Any]] = []
-    for idx in range(7):
-        row_date = dates[idx]
-        wanted = row_date.isoformat()
-        try:
-            src_idx = normalized_times.index(wanted)
-        except ValueError:
+    fields = {key: _weekly_field(weather_payload, meta, key, len(dates)) for key in _WEEKLY_FIELDS}
+    rows = []
+    for target in _week_dates(start):
+        key = target.isoformat()
+        if dates.count(key) != 1:
             continue
-        row = {"date": row_date}
-        for key, values in arrays.items():
-            row[key] = values[src_idx] if src_idx < len(values) else None
+        index = dates.index(key)
+        row = {"date": target, **{name: values[index] for name, values in fields.items()}}
+        # Never turn an internally contradictory pair into an island extreme.
+        if row["tmax"] is not None and row["tmin"] is not None and row["tmax"] < row["tmin"]:
+            row["tmax"] = row["tmin"] = None
+        if row["wind"] is not None and row["gust"] is not None and row["gust"] < row["wind"]:
+            # Keep the independently reported high wind/gust as a caution, but
+            # don't mark the wind pair as complete or use it for historical delta.
+            row["wind_conflict"] = True
         rows.append(row)
     return rows
 
 
+def _weekly_rain_flag(row: dict[str, Any]) -> bool | None:
+    probability, code = row.get("rain_prob"), row.get("code")
+    if (probability is not None and probability >= _WEEKLY_RAIN_PROB) or code in RAIN_CODES:
+        return True
+    if probability is not None and code is not None and row.get("precip_sum") == 0:
+        return False
+    return None
+
+
 def _weather_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    tmax = [_num(row.get("tmax")) for row in rows]
-    tmin = [_num(row.get("tmin")) for row in rows]
-    wind = [_num(row.get("wind")) for row in rows]
-    gust = [_num(row.get("gust")) for row in rows]
-    wave = [_num(row.get("wave")) for row in rows]
-    uv = [_num(row.get("uv")) for row in rows]
-    rain_prob = [_num(row.get("rain_prob")) for row in rows]
-    precip_sum = [_num(row.get("precip_sum")) for row in rows]
-    codes = [_num(row.get("code")) for row in rows]
-    clean = lambda items: [x for x in items if isinstance(x, (int, float))]
+    def values(key):
+        return [r[key] for r in rows if r.get(key) is not None]
+    highs, lows, winds, gusts, uv, amounts = (values(key) for key in
+        ("tmax", "tmin", "wind", "gust", "uv", "precip_sum"))
     return {
-        "tmax_min": min(clean(tmax), default=None),
-        "tmax_max": max(clean(tmax), default=None),
-        "tmin_min": min(clean(tmin), default=None),
-        "wind_max": max(clean(wind), default=None),
-        "gust_max": max(clean(gust), default=None),
-        "wave_max": max(clean(wave), default=None),
-        "uv_max": max(clean(uv), default=None),
-        "precipitation_sum_total": sum(clean(precip_sum)) if clean(precip_sum) else None,
-        "rain": any((x or 0) >= 40 for x in rain_prob if x is not None)
-        or any(int(x) in RAIN_CODES for x in codes if x is not None),
+        "tmax_min": min(highs, default=None), "tmax_max": max(highs, default=None),
+        "tmin_min": min(lows, default=None), "wind_max": max(winds, default=None),
+        "gust_max": max(gusts, default=None), "wave_max": None,
+        "uv_max": max(uv, default=None),
+        # Sum across cities has no island-wide rainfall interpretation.
+        "precipitation_sum_total": None,
+        "rain": any(_weekly_rain_flag(r) is True for r in rows) or any(x > 0 for x in amounts),
+        "fog": any(r.get("code") in (45, 48) for r in rows),
+        "snow": any(r.get("code") in (71, 73, 75, 77, 85, 86) for r in rows),
     }
 
 
 def _payload_weekly_coverage(payload: dict[str, Any], start: date) -> tuple[int, bool]:
-    expected = [day.isoformat() for day in _week_dates(start)]
-    daily = payload.get("daily") if isinstance(payload, dict) else {}
-    if not isinstance(daily, dict):
-        return 0, False
-    raw_dates = daily.get("time") or daily.get("date") or []
-    returned = [str(item)[:10] for item in raw_dates if item is not None] if isinstance(raw_dates, list) else []
-    coverage_days = len(set(expected).intersection(returned))
-    exact_dates = len(returned) == 7 and len(set(returned)) == 7 and returned == expected
-    meta = payload.get("_weekly_meta") if isinstance(payload.get("_weekly_meta"), dict) else None
-    if meta is not None:
-        exact_dates = (
-            exact_dates
-            and meta.get("coverage_complete") is True
-            and meta.get("weather_code_system") == "wmo"
-            and meta.get("normalized_units", {}).get("wind_speed") == "m/s"
-            and meta.get("normalized_units", {}).get("precipitation") == "mm"
-        )
-    return coverage_days, exact_dates
+    dates, meta = _weekly_dates_and_meta(payload, start)
+    expected = [d.isoformat() for d in _week_dates(start)]
+    return len(set(dates).intersection(expected)), (dates == expected and meta.get("coverage_complete") is True
+                             and meta.get("coverage_days") == 7)
 
 
 def _weather_payloads(weather_payload: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(weather_payload, dict):
         return []
+    # A single point can contribute a caution, not complete island coverage.
     if isinstance(weather_payload.get("daily"), dict):
         return [weather_payload]
-    return [value for value in weather_payload.values() if isinstance(value, dict)]
+    return [weather_payload[name] for name, _ in ISLAND_POINTS
+            if isinstance(weather_payload.get(name), dict)]
 
 
 def _weather_metrics_for_payload(weather_payload: dict[str, Any], start: date) -> dict[str, Any]:
-    payloads = _weather_payloads(weather_payload)
-    rows: list[dict[str, Any]] = []
-    coverages: list[tuple[int, bool]] = []
-    for payload in payloads:
-        rows.extend(_daily_rows(payload, start))
-        coverages.append(_payload_weekly_coverage(payload, start))
+    names = {name for name, _ in ISLAND_POINTS}
+    if not isinstance(weather_payload, dict):
+        weather_payload = {}
+    single = isinstance(weather_payload.get("daily"), dict)
+    sources = [("отдельная точка", weather_payload)] if single else [
+        (name, weather_payload[name]) for name, _ in ISLAND_POINTS if isinstance(weather_payload.get(name), dict)]
+    rows = [dict(row, city=_WEEKLY_CITY_RU.get(city, city)) for city, payload in sources
+            for row in _daily_rows(payload, start)]
+    coverages = [_payload_weekly_coverage(payload, start) for _, payload in sources]
+    calendar_complete = (not single and set(weather_payload) == names and len(sources) == len(names)
+                         and all(complete for _, complete in coverages))
     metrics = _weather_metrics(rows)
-    expected_payloads = 1 if isinstance(weather_payload.get("daily"), dict) else len(ISLAND_POINTS)
-    metrics["coverage_days"] = min((days for days, _complete in coverages), default=0)
-    metrics["coverage_complete"] = (
-        len(payloads) == expected_payloads
-        and bool(coverages)
-        and all(complete for _days, complete in coverages)
-    )
+    field_complete = {key: calendar_complete and len(rows) == 7 * len(names)
+                      and all(row.get(key) is not None for row in rows) for key in _WEEKLY_FIELDS}
+    conflict = any(r.get("wind_conflict") for r in rows)
+    if conflict:
+        field_complete["wind"] = field_complete["gust"] = False
+    hazards = {}
+    def add(reason, row):
+        hazards.setdefault(reason, set()).add(row["city"])
+    for row in rows:
+        if row.get("code") in _WEEKLY_WMO_HAZARDS:
+            add(_WEEKLY_WMO_HAZARDS[row["code"]], row)
+        if row.get("gust") is not None and row["gust"] >= _WEEKLY_SEVERE_GUST_MS:
+            add("сильные порывы", row)
+        if row.get("wind") is not None and row["wind"] >= _WEEKLY_SEVERE_WIND_MS:
+            add("сильный ветер", row)
+    metrics.update(coverage_days=min((days for days, _ in coverages), default=0) if calendar_complete or len(sources)==len(names) else 0,
+                   coverage_complete=calendar_complete, field_complete=field_complete,
+                   evidence_state=("incomplete" if not calendar_complete else
+                                   "complete" if all(field_complete.values()) and all(_weekly_rain_flag(r) is not None for r in rows) else "partial"),
+                   hazards={reason: sorted(hazards[reason]) for reason in dict.fromkeys(
+                       ["гроза с градом", "гроза", "ледяной дождь", "сильный ледяной дождь",
+                        "сильные порывы", "сильный ветер", *_WEEKLY_WMO_HAZARDS.values()])
+                        if reason in hazards},
+                   wind_conflict=conflict)
     return metrics
 
 
 def _snapshot_weather_days(weather_payload: dict[str, Any], start: date) -> list[dict[str, Any]]:
-    payloads = _weather_payloads(weather_payload)
-    if len(payloads) != len(ISLAND_POINTS):
+    if not _weather_metrics_for_payload(weather_payload, start)["coverage_complete"]:
         return []
-    city_rows = [_daily_rows(payload, start) for payload in payloads]
-    result: list[dict[str, Any]] = []
+    city_rows = [_daily_rows(payload, start) for payload in _weather_payloads(weather_payload)]
+    result = []
     for target in _week_dates(start):
-        matches = [next((row for row in rows if row.get("date") == target), None) for rows in city_rows]
-        if any(row is None for row in matches):
-            return []
-        rows = [row for row in matches if isinstance(row, dict)]
-        def complete_values(key: str) -> list[float] | None:
-            values=[_num(row.get(key)) for row in rows]
-            return [float(value) for value in values] if all(value is not None for value in values) else None
-        highs=complete_values("tmax"); lows=complete_values("tmin"); winds=complete_values("wind"); gusts=complete_values("gust")
-        rain_known=all(_num(row.get("rain_prob")) is not None or _num(row.get("code")) is not None for row in rows)
-        rainy=(any((_num(row.get("rain_prob")) or 0)>=40 or int(_num(row.get("code")) or -1) in RAIN_CODES for row in rows) if rain_known else None)
-        result.append({"date":target.isoformat(),"tmax":max(highs) if highs else None,"tmin":min(lows) if lows else None,
-            "wind":max(winds) if winds else None,"gust":max(gusts) if gusts else None,"rainy":rainy,"precip_sum":None})
+        rows = [next(row for row in series if row["date"] == target) for series in city_rows]
+        def extreme(key, fn):
+            values = [r.get(key) for r in rows]
+            return fn(values) if all(v is not None for v in values) else None
+        rain = [_weekly_rain_flag(r) for r in rows]
+        wind_conflict = any(r.get("wind_conflict") for r in rows)
+        result.append({"date": target.isoformat(), "tmax": extreme("tmax", max), "tmin": extreme("tmin", min),
+                       "wind": None if wind_conflict else extreme("wind", max),
+                       "gust": None if wind_conflict else extreme("gust", max),
+                       "rainy": True if any(v is True for v in rain) else False if all(v is False for v in rain) else None,
+                       "precip_sum": None})
     return result
 
+
 def _build_snapshot_candidate(start: date, weather_payload: dict[str, Any], sea_temps: list[float]) -> dict[str, Any] | None:
-    metrics=_weather_metrics_for_payload(weather_payload,start)
-    return _make_weekly_snapshot(region=SNAPSHOT_REGION,week_start=start,weather_days=_snapshot_weather_days(weather_payload,start),
-        weather_coverage_days=int(metrics.get("coverage_days") or 0),weather_coverage_complete=metrics.get("coverage_complete") is True,
-        sea_temps=sea_temps,expected_sea_samples=len(SEA_POINTS))
+    metrics = _weather_metrics_for_payload(weather_payload, start)
+    candidate = _make_weekly_snapshot(region=SNAPSHOT_REGION, week_start=start,
+        weather_days=_snapshot_weather_days(weather_payload, start),
+        weather_coverage_days=metrics["coverage_days"], weather_coverage_complete=metrics["coverage_complete"],
+        sea_temps=sea_temps, expected_sea_samples=len(SEA_POINTS))
+    if candidate is not None:
+        candidate["weather_evidence_contract"] = WEATHER_EVIDENCE_CONTRACT_CY
+    return candidate
+
+
+def _weekly_json_safe(value: Any) -> Any:
+    # Preserve the frozen-payload digest/validation contract: invalid JSON
+    # numbers are missing evidence, not a reason to lose a warning-bearing post.
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, list):
+        return [_weekly_json_safe(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _weekly_json_safe(item) for key, item in value.items()}
+    return value
 
 
 def _aggregate_air_data(air_data: dict[str, Any]) -> dict[str, Any]:
@@ -323,42 +425,87 @@ def _aggregate_air_data(air_data: dict[str, Any]) -> dict[str, Any]:
     return aggregated
 
 
+_WEEKLY_INCOMPLETE_NOTICE = "Полный прогноз на все 7 дней пока не собран."
+_WEEKLY_PARTIAL_NOTICE = "Часть погодных данных не подтверждена."
+
+
+def _weekly_state(metrics: dict[str, Any]) -> str:
+    if not metrics or metrics.get("coverage_complete") is False:
+        return "incomplete"
+    return metrics.get("evidence_state", "complete")
+
+
+def _weekly_limit(metrics: dict[str, Any]) -> str:
+    state = _weekly_state(metrics)
+    return _WEEKLY_INCOMPLETE_NOTICE if state == "incomplete" else _WEEKLY_PARTIAL_NOTICE if state == "partial" else ""
+
+
+def _weekly_at_least(metrics, key, threshold):
+    value = _weekly_number(metrics.get(key))
+    return value is not None and value >= threshold
+
+
+def _weekly_cautions(metrics):
+    return {
+        "wind": _weekly_at_least(metrics, "gust_max", _WEEKLY_WIND_CAUTION_MS)
+                or _weekly_at_least(metrics, "wind_max", _WEEKLY_SEVERE_WIND_MS),
+        "heat": _weekly_at_least(metrics, "tmax_max", _WEEKLY_HOT_C),
+        "uv": _weekly_at_least(metrics, "uv_max", _WEEKLY_UV_HIGH),
+    }
+
+
 def _main_background(metrics: dict[str, Any]) -> str:
-    if metrics.get("coverage_complete") is False:
-        return "Полный прогноз на все 7 дней пока не подтверждён; погодные ориентиры недели уточнятся ближе к датам."
-    hot = isinstance(metrics.get("tmax_max"), (int, float)) and metrics["tmax_max"] >= 33
-    uv_high = isinstance(metrics.get("uv_max"), (int, float)) and metrics["uv_max"] >= 6
-    windy = isinstance(metrics.get("gust_max"), (int, float)) and metrics["gust_max"] >= 10
-    rainy = bool(metrics.get("rain"))
-    if hot and uv_high:
-        return "жаркая неделя с высоким УФ; у моря легче, но дневное солнце требует пауз."
-    if windy:
-        return "тёплая неделя, но у моря порывы могут менять ощущение дня."
-    if rainy:
-        return "неделя с локальными осадками; планы лучше держать гибкими."
-    return "ровная тёплая неделя для обычных дел, моря и спокойного ритма."
+    hazards = metrics.get("hazards", {})
+    cautions = _weekly_cautions(metrics)
+    # Compact first line for the unchanged legacy cover; full evidence below.
+    if hazards:
+        first = next(iter(hazards))
+        return "По прогнозу: " + first + (" и другие риски." if len(hazards) > 1 else ".")
+    if cautions["heat"]:
+        return "По прогнозу местами жара."
+    if cautions["wind"]:
+        return "По прогнозу заметные порывы."
+    if metrics.get("rain"):
+        return "По прогнозу местами осадки."
+    if cautions["uv"]:
+        return "По прогнозу высокий УФ."
+    if metrics.get("fog") or metrics.get("snow"):
+        return "По прогнозу местами туман или снег." if metrics.get("fog") and metrics.get("snow") else ("По прогнозу местами туман." if metrics.get("fog") else "По прогнозу местами снег.")
+    return _weekly_limit(metrics) or "Ориентиры недели по прогнозу для острова."
 
 
 def _weather_line(metrics: dict[str, Any]) -> str:
-    if metrics.get("coverage_complete") is False:
-        return "Полный прогноз на все 7 дней пока не собран; температуру, осадки и ветер лучше уточнять ближе к датам."
-    if isinstance(metrics.get("tmax_min"), (int, float)) and isinstance(metrics.get("tmax_max"), (int, float)):
-        line = f"Температура держится в диапазоне {_fmt_num(metrics['tmax_min'])}–{_fmt_num(metrics['tmax_max'])}°C"
-    else:
-        line = "Погодные данные обновятся ближе к неделе"
+    lines = [_weekly_limit(metrics)] if _weekly_limit(metrics) else []
+    for reason, cities in metrics.get("hazards", {}).items():
+        lines.append(f"По прогнозу: {reason} — {', '.join(cities)}.")
+    cautions = _weekly_cautions(metrics)
+    if cautions["wind"]:
+        if _weekly_at_least(metrics, "gust_max", _WEEKLY_WIND_CAUTION_MS):
+            lines.append(f"Порывы по доступным данным до {metrics['gust_max']:g} м/с.")
+        if _weekly_at_least(metrics, "wind_max", _WEEKLY_SEVERE_WIND_MS):
+            lines.append(f"Ветер по доступным данным до {metrics['wind_max']:g} м/с.")
     if metrics.get("rain"):
-        line += "; локальные дождевые окна лучше проверять утром."
-    elif isinstance(metrics.get("gust_max"), (int, float)) and metrics["gust_max"] >= 10:
-        line += "; у моря заметны порывы, выбирай защищённые места."
-    elif isinstance(metrics.get("uv_max"), (int, float)) and metrics["uv_max"] >= 6:
-        line += "; дневной УФ высокий, лучше смещать активность на утро."
-    else:
-        line += "; резких погодных акцентов не видно."
-    return line
+        lines.append("В прогнозе есть сигнал осадков.")
+    if cautions["heat"]:
+        lines.append(f"Жара по прогнозу: местами до {metrics['tmax_max']:g}°C.")
+    if cautions["uv"]:
+        lines.append(f"Высокий УФ по прогнозу: до {metrics['uv_max']:g}.")
+    if metrics.get("fog"):
+        lines.append("По прогнозу местами туман.")
+    if metrics.get("snow"):
+        lines.append("По прогнозу местами снег.")
+    if metrics.get("wind_conflict"):
+        lines.append("Данные ветра и порывов противоречат друг другу; нужна локальная проверка.")
+    if metrics.get("field_complete", {}).get("tmax"):
+        # Keep the existing parseable range for the optional photo projection.
+        lines.append(f"Температура держится в диапазоне {_fmt_num(metrics['tmax_min'])}–{_fmt_num(metrics['tmax_max'])}°C.")
+    elif len(lines) > 1:
+        lines.append("Дневная температура для всех городов и дат не подтверждена.")
+    return "\n".join(lines) or _WEEKLY_PARTIAL_NOTICE
 
 
 def _sea_line(sea_temps: list[float] | None) -> str:
-    values = [float(x) for x in sea_temps or [] if isinstance(x, (int, float))]
+    values = [float(x) for x in sea_temps or [] if _weekly_number(x) is not None]
     if values:
         low, high = min(values), max(values)
         # E1: a water-temperature snapshot is not a time-of-day recommendation.
@@ -369,19 +516,12 @@ def _sea_line(sea_temps: list[float] | None) -> str:
 
 
 def _water_sport_lines(metrics: dict[str, Any]) -> list[str]:
-    gust = metrics.get("gust_max")
-    has_gust = isinstance(gust, (int, float))
-
-    # Weekly aggregate is not a spot/time safety assessment. Stay fail-closed.
-    sup = "SUP: безопасность по спотам и времени не подтверждена; выход без локальной проверки не планировать."
-    if has_gust and gust > 15:
-        kite = "Кайт/винг: только опытным; порывы могут быть резкими."
-    else:
-        kite = "Кайт/винг: подходящие окна по спотам не подтверждены; порывы и направление проверить до выхода."
+    # Island-wide daily maxima do not establish local wave, direction or time
+    # alignment. These exact routine lines are also the photo source contract.
     return [
-        sup,
-        kite,
-        "Серф: зависит от фактической волны; скорее не главный сценарий недели.",
+        "SUP: безопасность по спотам и времени не подтверждена; выход без локальной проверки не планировать.",
+        "Кайт/винг: подходящие окна по спотам не подтверждены; порывы и направление проверить до выхода.",
+        "Серф: окна не подтверждены; то же для виндсёрфа — проверить ветер и волну на месте.",
     ]
 
 
@@ -518,19 +658,32 @@ def _lunar_lines(start: date, lunar_data: dict[str, Any] | None, astro_events: l
 
 
 def _plan_lines(metrics: dict[str, Any], poor_air: bool, elevated_kp: bool, lunar_lines: list[str]) -> list[str]:
-    # E1: no unconditional time-of-day windows and no scheduling advice derived from
-    # Kp or lunar VoC. Favourable guidance needs complete weekly coverage (metrics={}
-    # when coverage is incomplete); existing UV threshold is unchanged.
-    if not metrics:
-        lines = ["• ориентироваться на ежедневные прогнозы: полный недельный прогноз пока не собран;"]
+    # E1: no time-of-day water windows and no Kp/VoC scheduling advice.
+    state = _weekly_state(metrics)
+    hazards = bool(metrics.get("hazards"))
+    cautions = _weekly_cautions(metrics)
+    lines = []
+    if hazards:
+        lines.append("• при опасных явлениях отложить прогулки и выходы на воду; проверить актуальные предупреждения;")
+    if state == "incomplete":
+        lines.append("• ориентироваться на ежедневные прогнозы: полный недельный прогноз пока не собран;")
+    elif state == "partial":
+        lines.append("• неподтверждённые показатели сверять с ежедневными прогнозами;")
     else:
-        lines = ["• решения по конкретным дням сверять с ежедневными прогнозами;"]
-        if isinstance(metrics.get("uv_max"), (int, float)) and metrics["uv_max"] >= 6:
-            lines.append("• в дневные часы учитывать высокий UV: вода, SPF и тень;")
+        lines.append("• решения по конкретным дням сверять с ежедневными прогнозами;")
+    if cautions["wind"]:
+        lines.append("• оставлять буфер на дорогу и проверять ветер перед выходом;")
+    if metrics.get("rain") or metrics.get("fog") or metrics.get("snow"):
+        lines.append("• проверять дорожные условия и актуальные прогнозы по маршруту;")
+    if cautions["heat"]:
+        lines.append("• при жаре сокращать нагрузку, пить воду и делать паузы в тени;")
+    if cautions["uv"]:
+        lines.append("• в дневные часы учитывать высокий UV: вода, SPF и тень;")
     if poor_air:
         lines.append("• при пыли/дымке сокращать активность на улице;")
-    lines.append("• выход на воду — только по фактическому ветру и волне на месте.")
-    return lines[:5]
+    if not hazards:
+        lines.append("• выход на воду — только по фактическому ветру и волне на месте.")
+    return lines
 
 
 # _lunar_lines() falls back to this line when there is no lunar data; it is not evidence.
@@ -575,11 +728,14 @@ def build_weekly_forecast(
     air, poor_air = _air_line(_aggregate_air_data(air_data or {}))
     space, elevated_kp = _space_line(kp_tuple)
     lunar = _lunar_lines(start, lunar_data, astro_events)
-    decision_metrics = metrics if metrics.get("coverage_complete") is not False else {}
-    plan = _plan_lines(decision_metrics, poor_air, elevated_kp, lunar)
-    water_sport = _water_sport_lines(decision_metrics)
-    weekly_meaning = build_weekly_meaning(REGION_NAME, start, decision_metrics)
-    delta_section = ["", "↔️ К прошлому недельному прогнозу", *delta_lines] if delta_lines else []
+    plan = _plan_lines(metrics, poor_air, elevated_kp, lunar)
+    water_sport = _water_sport_lines(metrics)
+    state = _weekly_state(metrics)
+    if state == "partial":
+        weekly_meaning = "Прогноз охватывает все 7 дат по острову; выводы только по подтверждённым показателям."
+    else:
+        weekly_meaning = build_weekly_meaning(REGION_NAME, start, metrics if state == "complete" else {})
+    delta_section = ["", "↔️ К прошлому недельному прогнозу", *delta_lines] if delta_lines and metrics["coverage_complete"] else []
 
     lines = [
         f"🗓 Вайб недели: {_fmt_week_range(start)}",
@@ -848,7 +1004,7 @@ async def main() -> None:
     if args.prepared_in:
         text, weather_payload, candidate = _load_prepared_weekly(Path(args.prepared_in), start)
     else:
-        weather_payload=_fetch_weather(start); air_data=_fetch_air(); sea_temps=_fetch_sea_temps(); kp_tuple=_fetch_kp(); lunar_data=_load_lunar_calendar()
+        weather_payload=_weekly_json_safe(_fetch_weather(start)); air_data=_fetch_air(); sea_temps=_fetch_sea_temps(); kp_tuple=_fetch_kp(); lunar_data=_load_lunar_calendar()
         candidate=_build_snapshot_candidate(start,weather_payload,sea_temps)
         previous=load_snapshot_file(Path(os.getenv("WEEKLY_PREVIOUS_SNAPSHOT","weekly_snapshot_state/previous.json")),
             region=SNAPSHOT_REGION,expected_week_start=(start-timedelta(days=7)).isoformat())

@@ -15,6 +15,7 @@ import urllib.parse
 import zipfile
 
 SCHEMA_VERSION = 1
+WEATHER_EVIDENCE_CONTRACT_CY = "cy-weekly-weather-v1"
 
 def _iso_utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -129,34 +130,45 @@ def derive_delta(current: dict[str, Any] | None, previous: dict[str, Any] | None
     if not validate_snapshot(previous,region=region,expected_week_start=(start-timedelta(days=7)).isoformat(),require_authority=True):
         return {}
     out={}
+    # Old Cyprus snapshots did not attest units, city identity or field validity.
+    # They remain readable for independent SST, but never manufacture a weather delta.
+    weather_verified = (region != "cyprus" or all(
+        snap.get("weather_evidence_contract") == WEATHER_EVIDENCE_CONTRACT_CY
+        for snap in (current, previous)))
     ct,pt=current.get("thermal_midpoint_c"),previous.get("thermal_midpoint_c")
-    if _is_number(ct) and _is_number(pt):
+    if weather_verified and _is_number(ct) and _is_number(pt):
         d=float(ct)-float(pt)
         if d>=2: out["temperature"]={"direction":"warmer","delta":d,"score":abs(d)/2}
         elif d<=-2: out["temperature"]={"direction":"colder","delta":d,"score":abs(d)/2}
     cr,pr=current.get("rainy_day_count"),previous.get("rainy_day_count")
-    if isinstance(cr,int) and isinstance(pr,int):
+    if weather_verified and isinstance(cr,int) and isinstance(pr,int):
         d=cr-pr
         if d>=2: out["rain"]={"direction":"wetter","delta":d,"score":abs(d)/2}
         elif d<=-2: out["rain"]={"direction":"drier","delta":d,"score":abs(d)/2}
-    cw,pw=current.get("windy_day_count"),previous.get("windy_day_count")
-    cg,pg=current.get("max_gust_ms"),previous.get("max_gust_ms")
-    count_dir=None; count_delta=None
-    if isinstance(cw,int) and isinstance(pw,int):
-        count_delta=cw-pw
-        if count_delta>=2: count_dir="windier"
-        elif count_delta<=-2: count_dir="calmer"
-    gust_dir=None; gust_delta=None
-    if _is_number(cg) and _is_number(pg):
-        gust_delta=float(cg)-float(pg)
-        if gust_delta>=3: gust_dir="windier"
-        elif gust_delta<=-3: gust_dir="calmer"
-    if count_dir and gust_dir and count_dir!=gust_dir:
-        out["wind"]={"direction":"mixed","delta":count_delta,"gust_delta":gust_delta,"score":1.0}
-    elif count_dir:
-        out["wind"]={"direction":count_dir,"delta":count_delta,"gust_delta":gust_delta,"score":abs(float(count_delta))/2}
-    elif gust_dir:
-        out["wind"]={"direction":gust_dir,"delta":count_delta,"gust_delta":gust_delta,"score":abs(float(gust_delta))/3}
+    def wind_verified(snap):
+        wind, gust, count = (snap.get(key) for key in ("max_wind_ms", "max_gust_ms", "windy_day_count"))
+        return (_is_number(wind) and _is_number(gust) and 0 <= wind <= gust
+                and type(count) is int and 0 <= count <= 7
+                and (count > 0) == (gust >= 10.0))
+    if weather_verified and (region != "cyprus" or all(wind_verified(snap) for snap in (current, previous))):
+        cw,pw=current.get("windy_day_count"),previous.get("windy_day_count")
+        cg,pg=current.get("max_gust_ms"),previous.get("max_gust_ms")
+        count_dir=None; count_delta=None
+        if isinstance(cw,int) and isinstance(pw,int):
+            count_delta=cw-pw
+            if count_delta>=2: count_dir="windier"
+            elif count_delta<=-2: count_dir="calmer"
+        gust_dir=None; gust_delta=None
+        if _is_number(cg) and _is_number(pg):
+            gust_delta=float(cg)-float(pg)
+            if gust_delta>=3: gust_dir="windier"
+            elif gust_delta<=-3: gust_dir="calmer"
+        if count_dir and gust_dir and count_dir!=gust_dir:
+            out["wind"]={"direction":"mixed","delta":count_delta,"gust_delta":gust_delta,"score":1.0}
+        elif count_dir:
+            out["wind"]={"direction":count_dir,"delta":count_delta,"gust_delta":gust_delta,"score":abs(float(count_delta))/2}
+        elif gust_dir:
+            out["wind"]={"direction":gust_dir,"delta":count_delta,"gust_delta":gust_delta,"score":abs(float(gust_delta))/3}
     sea_complete=(current.get("sea_expected_sample_count",0)>0 and
                   current.get("sea_sample_count")==current.get("sea_expected_sample_count") and
                   previous.get("sea_sample_count")==previous.get("sea_expected_sample_count"))
