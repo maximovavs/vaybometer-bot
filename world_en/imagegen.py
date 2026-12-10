@@ -4,7 +4,7 @@ world_en/imagegen.py
 Генерация картинок для астрологических постов.
 
 Приоритет бэкендов внутри одной попытки:
-1. Pollinations (prefer token; иначе анонимный endpoint с лимитами).
+1. Pollinations Gen API (explicit Quest-only activation; otherwise fallback).
 2. Stable Horde / AI Horde (через STABLE_HORDE_API_KEY / HORDE_API_KEY) как фолбэк.
 3. Необязательный кастомный бэкенд (CUSTOM_IMAGE_BASE_URL), если настроен.
 
@@ -13,14 +13,12 @@ world_en/imagegen.py
 Переменные окружения (опционально):
 
 Pollinations:
-- POLLINATIONS_BASE_URL (по умолчанию "https://image.pollinations.ai/prompt/")
-- POLLINATIONS_TIMEOUT (по умолчанию 30 секунд)
-- POLLINATIONS_TOKEN   (секретный токен/ключ; используется в заголовках)
-  Синонимы (на всякий случай): POLLINATIONS_API_KEY, POLLINATIONS_KEY
-- POLLINATIONS_REFERRER (строка для referrer-параметра; по умолчанию "worldvibemeter")
-- POLLINATIONS_TOKEN_AS_QUERY (0/1) — если 1, при неудаче попробует token ещё и query-параметром
-  В логах токен будет замаскирован.
-- POLLINATIONS_TOKEN_PARAM (по умолчанию "token") — имя query-параметра, если включён режим выше.
+- POLLINATIONS_QUEST_ENABLED=1 — explicit activation after credential qualification (default off).
+- POLLINATIONS_BASE_URL — canonical https://gen.pollinations.ai/image/ only.
+- POLLINATIONS_TIMEOUT — bounded generation timeout (default 30 seconds).
+- POLLINATIONS_TOKEN — secret key; aliases POLLINATIONS_API_KEY, POLLINATIONS_KEY.
+- POLLINATIONS_TOKEN_AS_QUERY — any nonzero value blocks Pollinations; Bearer only.
+- Quest-only key, live model price, account balance and budget are checked before generation.
 - POLLINATIONS_PLACEHOLDER_MAX_HAMMING (по умолчанию 10) — порог для детекта placeholder по aHash.
 
 Stable Horde / AI Horde:
@@ -57,12 +55,12 @@ import logging
 import os
 import socket
 import time
-import uuid
 from pathlib import Path
 from typing import Any, Optional, Tuple, Dict
 from urllib.parse import quote_plus, urljoin, urlparse
 
 import requests
+from world_en.pollinations_quest import BASE_URL as POLLINATIONS_CANONICAL_BASE_URL, QuestClient, Refusal
 
 # Pillow используется ТОЛЬКО для детекта placeholder.
 try:
@@ -83,7 +81,7 @@ logger.setLevel(logging.INFO)
 
 POLLINATIONS_BASE_URL = os.environ.get(
     "POLLINATIONS_BASE_URL",
-    "https://image.pollinations.ai/prompt/",
+    POLLINATIONS_CANONICAL_BASE_URL,
 )
 POLLINATIONS_TIMEOUT = float(os.environ.get("POLLINATIONS_TIMEOUT", "30"))
 
@@ -95,10 +93,9 @@ POLLINATIONS_TOKEN = (
     or ""
 ).strip()
 
-POLLINATIONS_REFERRER = os.environ.get("POLLINATIONS_REFERRER", "worldvibemeter").strip()
-
-POLLINATIONS_TOKEN_AS_QUERY = os.environ.get("POLLINATIONS_TOKEN_AS_QUERY", "0").strip() == "1"
-POLLINATIONS_TOKEN_PARAM = os.environ.get("POLLINATIONS_TOKEN_PARAM", "token").strip() or "token"
+# Legacy query-auth configuration fails closed; no query credentials are sent.
+POLLINATIONS_TOKEN_AS_QUERY = os.environ.get("POLLINATIONS_TOKEN_AS_QUERY", "0").strip() not in ("0", "")
+_POLLINATIONS_CLIENT = QuestClient()
 
 try:
     POLLINATIONS_PLACEHOLDER_MAX_HAMMING = int(
@@ -372,65 +369,12 @@ def _looks_like_pollinations_placeholder(img_path: Path) -> bool:
     return False
 
 
-def _pollinations_headers() -> Dict[str, str]:
-    """
-    Собираем заголовки Pollinations.
-    Токен никогда не логируем.
-    """
-    headers = {
-        "User-Agent": "WorldVibeMeterBot/1.0 (+https://t.me/worldvibemeter)",
-        "Accept": "image/*",
-    }
-    if POLLINATIONS_TOKEN:
-        # Основной вариант: Bearer token (согласно их auth-докам).
-        headers["Authorization"] = f"Bearer {POLLINATIONS_TOKEN}"
-        # На случай альтернативной схемы на их стороне — добавляем распространённые варианты.
-        headers["X-API-Key"] = POLLINATIONS_TOKEN
-        headers["apikey"] = POLLINATIONS_TOKEN
-    return headers
-
-
-def _pollinations_url(prompt: str, size: Tuple[int, int]) -> str:
-    """
-    Строим URL, добавляя referrer (безопасно) и размеры.
-    Для борьбы с кэшем добавляем UUID в prompt.
-    """
-    prompt_with_uuid = f"{prompt} :: {uuid.uuid4().hex}"
-    query = quote_plus(prompt_with_uuid)
-
-    base = POLLINATIONS_BASE_URL.rstrip("/")
-    # referrer — не секрет, можно держать в URL
-    return f"{base}/{query}?width={size[0]}&height={size[1]}&referrer={quote_plus(POLLINATIONS_REFERRER)}"
-
-
-def _pollinations_url_with_token(url: str) -> Tuple[str, str]:
-    """
-    Добавляет токен query-параметром (если включено), возвращает:
-    (real_url, safe_url_for_logs)
-    """
-    if not POLLINATIONS_TOKEN:
-        return url, url
-
-    joiner = "&" if "?" in url else "?"
-    real = f"{url}{joiner}{POLLINATIONS_TOKEN_PARAM}={quote_plus(POLLINATIONS_TOKEN)}"
-    safe = f"{url}{joiner}{POLLINATIONS_TOKEN_PARAM}=***"
-    return real, safe
-
-
 def _fetch_from_pollinations(
     prompt: str,
     out_path: Path,
     size: Tuple[int, int] = (512, 512),
 ) -> Optional[ImageGenerationResult]:
-    """
-    Попытка получить картинку через Pollinations.
-
-    1) Пробуем с заголовками (Bearer/keys).
-    2) Если включён POLLINATIONS_TOKEN_AS_QUERY=1 — при неудаче пробуем query-token.
-    3) Если получили заглушку RATE LIMIT — считаем это НЕУДАЧЕЙ, чтобы включился фолбэк.
-    """
-    url = _pollinations_url(prompt, size)
-    headers = _pollinations_headers()
+    """Quest-only generation; the existing technical and branding guards stay intact."""
     started = time.monotonic()
     diagnostics: dict[str, Any] = {
         "http_status": None,
@@ -442,83 +386,40 @@ def _fetch_from_pollinations(
         "elapsed_seconds": 0.0,
     }
 
-    def finish(category: str = "", message: str = "", exc: BaseException | None = None) -> None:
+    def finish(category: str = "") -> None:
         diagnostics["error_category"] = category
-        diagnostics["error_message"] = " ".join(str(message or "").split())[:300]
-        diagnostics["exception_type"] = exc.__class__.__name__ if exc is not None else ""
+        diagnostics["error_message"] = category
         diagnostics["elapsed_seconds"] = round(time.monotonic() - started, 3)
+        diagnostics["pollinations_circuit_open"] = _POLLINATIONS_CLIENT.blocked
         _set_backend_diagnostics("pollinations", diagnostics)
 
-    # 1) основной запрос (заголовки)
-    logger.info("Pollinations request: %s", url)
     try:
-        resp = requests.get(url, headers=headers, timeout=POLLINATIONS_TIMEOUT)
-    except Exception as exc:
-        logger.warning("Pollinations error: %s", exc)
-        diagnostics["exception_type"] = exc.__class__.__name__
-        diagnostics["error_message"] = " ".join(str(exc).split())[:300]
-        resp = None
-
-    # 2) опциональный повтор с query-token (если включено)
-    if (resp is None or resp.status_code != 200) and POLLINATIONS_TOKEN_AS_QUERY:
-        real_url, safe_url = _pollinations_url_with_token(url)
-        logger.info("Pollinations request (query-token): %s", safe_url)
-        try:
-            resp = requests.get(real_url, headers={k: v for k, v in headers.items() if k.lower() != "authorization"}, timeout=POLLINATIONS_TIMEOUT)
-        except Exception as exc:
-            logger.warning("Pollinations error (query-token): %s", exc)
-            finish("provider_timeout", str(exc), exc)
-            return None
-
-    if resp is None:
-        finish("provider_timeout", diagnostics["error_message"] or "Pollinations returned no response")
-        return None
-
-    diagnostics["http_status"] = resp.status_code
-    diagnostics["payload_byte_count"] = len(resp.content or b"")
-    diagnostics["content_type"] = resp.headers.get("Content-Type", "")
-    if resp.status_code != 200:
-        logger.warning(
-            "Pollinations non-200: %s bytes=%d content_type=%s",
-            resp.status_code,
-            len(resp.content or b""),
-            resp.headers.get("Content-Type", ""),
+        status, content_type, payload = _POLLINATIONS_CLIENT.generate(
+            prompt, size, POLLINATIONS_TOKEN, POLLINATIONS_TIMEOUT,
+            enabled=os.getenv("POLLINATIONS_QUEST_ENABLED", "0") == "1",
+            base_url=POLLINATIONS_BASE_URL, query_auth=POLLINATIONS_TOKEN_AS_QUERY,
         )
-        category = "rate_limited" if resp.status_code == 429 else "server_error" if resp.status_code >= 500 else "submission_rejected"
-        finish(category, f"Pollinations HTTP {resp.status_code}")
+        diagnostics.update(http_status=status, content_type=content_type,
+                           payload_byte_count=len(payload))
+        result = _validate_generated_image(
+            backend="pollinations", out_path=out_path, payload=payload,
+            status_code=status, content_type=content_type,
+        )
+        if result is None:
+            finish("invalid_image")
+            return None
+        if _looks_like_pollinations_placeholder(out_path):
+            out_path.unlink(missing_ok=True)
+            finish("invalid_image")
+            return None
+        _POLLINATIONS_CLIENT.accept_image()
+    except Refusal as exc:
+        diagnostics["http_status"] = exc.status
+        finish(str(exc))
         return None
-
-    if not resp.content:
-        logger.warning("Pollinations returned empty content")
-        finish("invalid_response", "Pollinations returned empty content")
+    except Exception:
+        finish("provider_transport_ambiguous")
         return None
-
-    result = _validate_generated_image(
-        backend="pollinations",
-        out_path=out_path,
-        payload=resp.content,
-        status_code=resp.status_code,
-        content_type=resp.headers.get("Content-Type"),
-    )
-    if result is None:
-        finish("invalid_image", "Pollinations image validation failed")
-        return None
-
-    # Детект заглушки (если это она — удаляем и считаем неудачей)
-    if _looks_like_pollinations_placeholder(out_path):
-        logger.warning("Pollinations returned RATE LIMIT placeholder image (detected) — will fallback")
-        try:
-            out_path.unlink(missing_ok=True)  # py3.8+; на GH actions обычно 3.11+
-        except Exception:
-            pass
-        finish("invalid_image", "Pollinations rate-limit placeholder detected")
-        return None
-
-    logger.info(
-        "Pollinations image saved to %s (%d bytes)",
-        out_path,
-        out_path.stat().st_size,
-    )
     finish()
     return result
 
@@ -1187,7 +1088,7 @@ def _generate_astro_image_outcome(
     active_horde_credential_state = horde_credential_state if horde_credential_state is not None else {}
 
     backend_specs = []
-    if "pollinations" not in excluded:
+    if "pollinations" not in excluded and not _POLLINATIONS_CLIENT.blocked:
         backend_specs.append(("pollinations", lambda: _fetch_from_pollinations(prompt, out, size=size)))
     if "stable_horde" not in excluded and "horde" not in excluded:
         backend_specs.append((
@@ -1240,6 +1141,8 @@ def _generate_astro_image_outcome(
         logger.info("Image generation attempt %d/%d", attempt, MAX_ATTEMPTS)
         attempted_this_round = False
         for backend_name, fetch in backend_specs:
+            if backend_name == "pollinations" and _POLLINATIONS_CLIENT.blocked:
+                continue
             provider_limit = limits.get(backend_name, call_limit)
             if backend_calls.get(backend_name, 0) >= provider_limit:
                 continue
@@ -1291,6 +1194,7 @@ def _generate_astro_image_outcome(
 
     exhausted = len(backend_attempts) >= call_limit or all(
         backend_calls.get(name, 0) >= limits.get(name, call_limit)
+        or (name == "pollinations" and _POLLINATIONS_CLIENT.blocked)
         for name, _fetch in backend_specs
     )
     return ImageGenerationOutcome(

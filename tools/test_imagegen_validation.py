@@ -56,7 +56,7 @@ def _png_bytes(color: tuple[int, int, int]) -> bytes:
 
 
 def _run_invalid_pollinations_case(content: bytes, content_type: str) -> tuple[object, list[str], bool]:
-    old_get = imagegen.requests.get
+    old_client = imagegen._POLLINATIONS_CLIENT
     old_horde = imagegen._fetch_from_horde
     old_min = os.environ.get("IMAGEGEN_MIN_VALID_BYTES")
     old_attempts = imagegen.MAX_ATTEMPTS
@@ -64,8 +64,19 @@ def _run_invalid_pollinations_case(content: bytes, content_type: str) -> tuple[o
     os.environ["IMAGEGEN_MIN_VALID_BYTES"] = "128"
     imagegen.MAX_ATTEMPTS = 1
 
-    def fake_get(*_args, **_kwargs):
-        return FakeResponse(content=content, content_type=content_type)
+    class FakeQuestClient:
+        blocked = False
+        calls = 0
+
+        def generate(self, *_args, **_kwargs):
+            self.calls += 1
+            self.blocked = True
+            return 200, content_type, content
+
+        def accept_image(self):
+            self.blocked = False
+
+    fixture_client = FakeQuestClient()
 
     def fake_horde(_prompt: str, out_path: Path, **_kwargs):
         horde_calls.append(str(out_path))
@@ -83,12 +94,13 @@ def _run_invalid_pollinations_case(content: bytes, content_type: str) -> tuple[o
     with tempfile.TemporaryDirectory() as tmp_name:
         out_path = Path(tmp_name) / "candidate.jpg"
         try:
-            imagegen.requests.get = fake_get
+            imagegen._POLLINATIONS_CLIENT = fixture_client
             imagegen._fetch_from_horde = fake_horde
             result = imagegen.generate_astro_image_result("prompt", str(out_path))
             exists_after = out_path.exists()
+            assert fixture_client.calls == 1
         finally:
-            imagegen.requests.get = old_get
+            imagegen._POLLINATIONS_CLIENT = old_client
             imagegen._fetch_from_horde = old_horde
             imagegen.MAX_ATTEMPTS = old_attempts
             if old_min is None:

@@ -2797,6 +2797,8 @@ async def _build_safe_test_image(
                                 item_backend = "stable_horde"
                             if item_backend in provider_call_counts:
                                 provider_call_counts[item_backend] += 1
+                            if item_backend == "pollinations" and item.get("pollinations_circuit_open") is True:
+                                excluded_backends.add("pollinations")
                         if provider_health is not None and backend_attempts:
                             record_provider_attempts(
                                 provider_health,
@@ -2834,6 +2836,8 @@ async def _build_safe_test_image(
                                 item_backend = "stable_horde"
                             if item_backend in provider_call_counts:
                                 provider_call_counts[item_backend] += 1
+                            if item_backend == "pollinations" and item.get("pollinations_circuit_open") is True:
+                                excluded_backends.add("pollinations")
                         if provider_health is not None and backend_attempts:
                             record_provider_attempts(
                                 provider_health,

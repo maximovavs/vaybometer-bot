@@ -64,7 +64,8 @@ jobs:
           test "$(git hash-object -- tests/test_provider_capability_probe.py)" = 9976514603d303e4d933eaf339f045d1878ef1cd
           test "$(git hash-object -- tools/provider_capability_probe/README.md)" = 536015d97348f0d7b6cc8b5330de69417822842b
           test "$(git hash-object -- cyprus_provider_image_qa.py)" = 5a1a20389ebca75ee7777dcc7ce9233fafe75b5c
-          test "$(git hash-object -- world_en/imagegen.py)" = 5c39dbed88689da97130d51aa98b5524f1b68a71
+          test "$(git hash-object -- world_en/imagegen.py)" = 19b8a00ed19d2486ceb423a61151f1e19b4ff056
+          test "$(git hash-object -- world_en/pollinations_quest.py)" = bfe880717089347f2f45b7142ef954cd04d9994f
           python3 -I -B -c 'import sys; assert sys.platform.startswith("linux") and sys.version_info >= (3, 11)'
           umask 077
           mkdir -- "$RUNNER_TEMP/cyprus-provider-capability"
