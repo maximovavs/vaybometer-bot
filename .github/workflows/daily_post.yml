@@ -911,6 +911,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Anchor Cyprus scheduled FX cycle
+        if: github.event_name == 'schedule'
+        run: python3 cy_fx_cycle.py --github-env "$GITHUB_ENV"
+
       - name: Restore .cache (FX + intermarket deltas)
         uses: actions/cache@v4
         with:

@@ -79,7 +79,8 @@ def simulate(slot:str,bank:Path,version:str,root:Path,*,sent:list,legacy:list):
             bank_path=bank,bank_version=version,anchor_date_text='2026-10-07',
             weather_receipt_dir=wd,fx_receipt_dir=fd,quiz_receipt_dir=qd,
             now=datetime.combine(DAY,time(14,11) if slot=='evening_general' else time(10,11),tzinfo=ZoneInfo('Asia/Nicosia')),
-            send_poll=stub,run_id='offline',run_attempt='1'))
+            send_poll=stub,run_id='offline',run_attempt='1',
+            cycle_env={'CY_FX_SLOT_DATE':DAY.isoformat()} if slot=='fx_economy' else None))
     finally:
         quiz.select_question=original;policy.candidate_select=original_candidate
 

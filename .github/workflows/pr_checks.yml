@@ -273,6 +273,9 @@ jobs:
           python tools/test_cyprus_weekly_architecture_r12.py
           python tools/test_cyprus_weekly_legacy_background_r12h2.py
           python tools/test_weekly_workflow_schedule.py
+          python -B tools/test_cyprus_fx_temporal_r1.py
+          python -B tools/test_fx_market_pulse_cy.py
+          python -B tools/test_e2_event_first_cy.py
           python -B tools/test_cyprus_culture_quiz.py
           python -B tools/test_cyprus_culture_quiz_v6_1.py
           python -B tools/test_cyprus_culture_review_policy_v1.py

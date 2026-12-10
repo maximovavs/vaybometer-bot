@@ -20,7 +20,8 @@ import pendulum
 import requests
 from telegram import Bot, constants
 
-from cyprus_fx_delivery import send_production_fx_with_receipt
+from cy_fx_cycle import FxCycleError, active_fx_cycle
+from cyprus_fx_delivery import fx_delivery_receipt_path, send_production_fx_with_receipt
 
 from post_cy import (
     TOKEN,
@@ -369,11 +370,21 @@ async def main() -> None:
     parser.add_argument("--chat-id", default="")
     args = parser.parse_args()
 
+    cycle = active_fx_cycle()
+    if cycle is not None and args.date:
+        raise FxCycleError("scheduled_date_override")
+
     if not TOKEN:
         raise SystemExit("TELEGRAM_TOKEN is not set")
 
     tz = pendulum.timezone(TZ_STR)
     date_local = pendulum.parse(args.date).in_tz(tz) if args.date else pendulum.now(tz)
+    receipt_dir = Path(os.getenv("CY_FX_DELIVERY_DIR", ".cache/cy_fx_delivery"))
+    if cycle is not None:
+        cycle.require_target(date_local.date())
+        # A restored receipt (even malformed) must not cause another scheduled send.
+        if fx_delivery_receipt_path(cycle.slot_date, receipt_dir).exists():
+            raise FxCycleError("fx_receipt_exists")
     fx_cache_path, inter_cache_path = _fx_cache_paths(args.to_test)
 
     fx_text, rates, inter_today = _build_fx_message_eur(date_local, tz, inter_cache_path)
@@ -392,13 +403,17 @@ async def main() -> None:
 
     chat_id = resolve_chat_id(args.chat_id, args.to_test)
     bot = Bot(token=TOKEN)
+    if cycle is not None:
+        if fx_delivery_receipt_path(cycle.slot_date, receipt_dir).exists():
+            raise FxCycleError("fx_receipt_exists")
+        cycle.require_open()
     await send_production_fx_with_receipt(
         send_message=bot.send_message,
         chat_id=chat_id,
         production_chat_id=(os.getenv("CHANNEL_ID") or "").strip(),
         to_test=args.to_test,
         publication_date=date_local.date(),
-        receipt_dir=Path(os.getenv("CY_FX_DELIVERY_DIR", ".cache/cy_fx_delivery")),
+        receipt_dir=receipt_dir,
         text=text,
         parse_mode=constants.ParseMode.HTML,
         disable_web_page_preview=True,
@@ -410,4 +425,8 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except FxCycleError as exc:
+        logging.warning("%s", exc)
+        raise SystemExit(3) from exc
