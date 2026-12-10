@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Mapping
-from urllib.parse import quote_plus
+from world_en.pollinations_quest import MAX_URL, image_url
 
 from cyprus_visual_policy import cyprus_scene_macro_family
 from visual_context_cy import VisualContextCY, parse_visual_context_cy
@@ -22,7 +22,7 @@ CYPRUS_VISUAL_PROMPT_VERSION = "cyprus_visual_v10"
 _PROMPT_TARGET_MIN_CHARS = 450
 _PROMPT_TARGET_MAX_CHARS = 1600
 _PROMPT_HARD_MAX_CHARS = 2200
-_POLLINATIONS_URL_HARD_MAX_CHARS = 3500
+_POLLINATIONS_URL_HARD_MAX_CHARS = MAX_URL
 
 _GENERAL_TRIGGER_PATTERNS = (
     r"\bweather\s+card\b",
@@ -1150,10 +1150,7 @@ def _fit_prompt_budget(positive: list[str], negative: list[str]) -> tuple[str, l
 
 
 def _pollinations_encoded_url_length(prompt: str) -> int:
-    base = os.getenv("POLLINATIONS_BASE_URL", "https://image.pollinations.ai/prompt/").rstrip("/")
-    referrer = os.getenv("POLLINATIONS_REFERRER", "worldvibemeter").strip()
-    encoded = quote_plus(f"{prompt} :: {'0' * 32}")
-    return len(f"{base}/{encoded}?width=1024&height=1024&referrer={quote_plus(referrer)}")
+    return len(image_url(prompt, (1024, 1024), "0" * 32))
 
 
 def _visual_cache_metadata(

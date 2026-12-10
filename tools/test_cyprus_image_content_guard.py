@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from io import BytesIO
 import os
 from pathlib import Path
 import sys
 import tempfile
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -19,13 +21,41 @@ from PIL import Image, ImageDraw  # type: ignore  # noqa: E402
 import image_prompt_cy_scene as scene_prompt  # noqa: E402
 import world_en.imagegen as imagegen  # noqa: E402
 from world_en import image_content_guard as guard  # noqa: E402
+from world_en import pollinations_quest as quest  # noqa: E402
+from tools.test_pollinations_quest import TOKEN, Transport  # noqa: E402
 
 
-class FakeResponse:
-    def __init__(self, content: bytes, content_type: str = "image/png") -> None:
-        self.content = content
-        self.headers = {"Content-Type": content_type}
-        self.status_code = 200
+@contextmanager
+def _quest_fixture(payload: bytes):
+    """Use the real client and validator; replace only the HTTP boundary."""
+    transport = Transport()
+    transport.response = (200, "image/png", payload)
+    client = quest.QuestClient()
+    with patch.object(quest, "_get", transport), patch.multiple(
+        imagegen, _POLLINATIONS_CLIENT=client, POLLINATIONS_TOKEN=TOKEN,
+        POLLINATIONS_BASE_URL=quest.BASE_URL, POLLINATIONS_TOKEN_AS_QUERY=False,
+    ), patch.dict(os.environ, {"POLLINATIONS_QUEST_ENABLED": "1"}):
+        yield client, transport
+
+
+def _assert_quest_rejection_latched(client, transport, rejected, out_path, horde_calls):
+    assert rejected["content_guard"]["valid"] is False
+    assert rejected["pollinations_circuit_open"] is True
+    assert client.blocked
+    assert len(transport.calls) == 4  # key, model, balance, ONE image
+    assert len(transport.generations) == 1
+    assert out_path.read_bytes() == _landscape_bytes()
+    calls_before = list(transport.calls)
+    # A new public generation call in this process must skip Pollinations.
+    second = imagegen.generate_astro_image_outcome(
+        "Cyprus coast and forecast sky", str(out_path.with_name("second-" + out_path.name)), max_backend_calls=2,
+    )
+    assert second.result is not None
+    assert second.result.backend == "stable_horde"
+    assert [entry["backend"] for entry in second.backend_attempts] == ["stable_horde"]
+    assert len(horde_calls) == 2
+    assert transport.calls == calls_before
+    assert client.blocked
 
 
 def _image_bytes(builder) -> bytes:
@@ -250,16 +280,13 @@ def explicit_kill_switch_preserves_technical_validation() -> None:
 def watermarked_pollinations_image_falls_back_to_horde() -> None:
     previous_guard = _set_env("CY_IMAGE_CONTENT_GUARD", "1")
     previous_min = _set_env("IMAGEGEN_MIN_VALID_BYTES", "128")
-    old_get = imagegen.requests.get
     old_horde = imagegen._fetch_from_horde
     old_attempts = imagegen.MAX_ATTEMPTS
     old_custom_url = imagegen.CUSTOM_IMAGE_BASE_URL
     horde_calls: list[str] = []
 
-    def fake_get(*_args, **_kwargs):
-        return FakeResponse(_provider_branding_bytes())
-
     def fake_horde(_prompt: str, out_path: Path, **_kwargs):
+        assert not out_path.exists()  # rejected provider image must already be removed
         horde_calls.append(str(out_path))
         payload = _landscape_bytes()
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -272,11 +299,10 @@ def watermarked_pollinations_image_falls_back_to_horde() -> None:
         )
 
     try:
-        imagegen.requests.get = fake_get
         imagegen._fetch_from_horde = fake_horde
         imagegen.MAX_ATTEMPTS = 1
         imagegen.CUSTOM_IMAGE_BASE_URL = ""
-        with tempfile.TemporaryDirectory() as tmp_name:
+        with _quest_fixture(_provider_branding_bytes()) as (client, transport), tempfile.TemporaryDirectory() as tmp_name:
             out_path = Path(tmp_name) / "candidate.png"
             outcome = imagegen.generate_astro_image_outcome(
                 "Cyprus coast and forecast sky",
@@ -292,8 +318,8 @@ def watermarked_pollinations_image_falls_back_to_horde() -> None:
             assert rejected["result"] == "failed"
             assert rejected["error_category"] == "semantic_mismatch"
             assert rejected["content_guard"]["reason"] == "provider_branding_watermark"
+            _assert_quest_rejection_latched(client, transport, rejected, out_path, horde_calls)
     finally:
-        imagegen.requests.get = old_get
         imagegen._fetch_from_horde = old_horde
         imagegen.MAX_ATTEMPTS = old_attempts
         imagegen.CUSTOM_IMAGE_BASE_URL = old_custom_url
@@ -304,17 +330,14 @@ def watermarked_pollinations_image_falls_back_to_horde() -> None:
 def near_threshold_pollinations_image_falls_back_to_horde() -> None:
     previous_guard = _set_env("CY_IMAGE_CONTENT_GUARD", "1")
     previous_min = _set_env("IMAGEGEN_MIN_VALID_BYTES", "128")
-    old_get = imagegen.requests.get
     old_horde = imagegen._fetch_from_horde
     old_attempts = imagegen.MAX_ATTEMPTS
     old_custom_url = imagegen.CUSTOM_IMAGE_BASE_URL
     original_edge_metrics = guard._edge_metrics
     horde_calls: list[str] = []
 
-    def fake_get(*_args, **_kwargs):
-        return FakeResponse(_landscape_bytes())
-
     def fake_horde(_prompt: str, out_path: Path, **_kwargs):
+        assert not out_path.exists()  # rejected provider image must already be removed
         horde_calls.append(str(out_path))
         payload = _landscape_bytes()
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -327,12 +350,11 @@ def near_threshold_pollinations_image_falls_back_to_horde() -> None:
         )
 
     try:
-        imagegen.requests.get = fake_get
         imagegen._fetch_from_horde = fake_horde
         imagegen.MAX_ATTEMPTS = 1
         imagegen.CUSTOM_IMAGE_BASE_URL = ""
         guard._edge_metrics = lambda _image: (0.109375, 0.020479, 5.340741, 8)
-        with tempfile.TemporaryDirectory() as tmp_name:
+        with _quest_fixture(_landscape_bytes()) as (client, transport), tempfile.TemporaryDirectory() as tmp_name:
             out_path = Path(tmp_name) / "near-threshold-candidate.png"
             outcome = imagegen.generate_astro_image_outcome(
                 "Cyprus coast and forecast sky",
@@ -350,9 +372,9 @@ def near_threshold_pollinations_image_falls_back_to_horde() -> None:
             assert rejected["content_guard"]["reason"] == "screen_or_ui_chrome"
             assert rejected["content_guard"]["top_edge_density"] == 0.109375
             assert rejected["content_guard"]["dense_top_rows"] == 8
+            _assert_quest_rejection_latched(client, transport, rejected, out_path, horde_calls)
     finally:
         guard._edge_metrics = original_edge_metrics
-        imagegen.requests.get = old_get
         imagegen._fetch_from_horde = old_horde
         imagegen.MAX_ATTEMPTS = old_attempts
         imagegen.CUSTOM_IMAGE_BASE_URL = old_custom_url
