@@ -233,6 +233,7 @@ jobs:
           python tools/test_visual_cy.py
           python tools/test_imagegen_validation.py
           python -B tools/test_pollinations_quest.py
+          python -I -B tests/test_cyprus_quest_metadata.py
           python tools/test_cyprus_image_content_guard.py
           python tools/test_cyprus_visual_dedup.py
           python tools/test_cyprus_image_fallback.py
