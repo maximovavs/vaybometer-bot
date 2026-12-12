@@ -35,6 +35,7 @@ except ImportError:  # pragma: no cover - mocked/offline telegram or missing PTB
     _CY_RETRY_AFTER = None
 
 import cy_cycle_date
+import cy_morning_cycle
 import cyprus_photo_delivery as photo_delivery
 from editorial_voice import build_evening_human_line, build_morning_human_line
 from post_common import build_message, sup_safety_level
@@ -2263,10 +2264,12 @@ async def _cy_send_photo_with_retry(
     image_path: Path,
     caption: str,
     reservation: Path | None = None,
+    before_attempt: Callable[[], None] | None = None,
 ) -> tuple[object, list[dict]]:
     return await photo_delivery.send_photo_with_retry(
         bot, chat_id=chat_id, image_path=image_path, caption=caption,
         reservation=reservation,
+        **({"before_attempt": before_attempt} if before_attempt is not None else {}),
     )
 
 
@@ -3572,6 +3575,10 @@ async def _build_safe_test_image(
                         selected_backend,
                     ),
                 }
+            morning_cycle = cy_morning_cycle.active_cycle() if mode == "morning" else None
+            if morning_cycle is not None:
+                morning_cycle.require_metadata(metadata)
+                morning_cycle.require_open()
             cycle_block = _cy_evening_send_gate("image_send", str(metadata["forecast_date"]))
             if cycle_block:
                 _cy_write_image_diagnostics(
@@ -3615,6 +3622,7 @@ async def _build_safe_test_image(
                 image_path=image_path,
                 caption=image_caption,
                 reservation=reservation,
+                **({"before_attempt": morning_cycle.require_open} if morning_cycle is not None else {}),
             )
             message_id = getattr(sent_message, "message_id", None)
             if not photo_delivery.valid_message_id(message_id):
@@ -3947,7 +3955,14 @@ async def main() -> None:
     _CY_EVENING_CYCLE = None
     evening_cycle = _cy_enforce_evening_cycle(mode, args)
     _CY_EVENING_CYCLE = evening_cycle
-    if evening_cycle is not None:
+    morning_cycle = cy_morning_cycle.active_cycle() if mode == "morning" else None
+    if morning_cycle is not None:
+        if args.date or args.for_tomorrow:
+            raise cy_morning_cycle.MorningCycleError("scheduled_date_override")
+        if morning_cycle.schedule in cy_morning_cycle.IMAGE_ONLY and (not args.image_only_recovery or args.send):
+            raise cy_morning_cycle.MorningCycleError("image_only_schedule_mismatch")
+        base_date = pendulum.instance(morning_cycle.require_open()).in_tz(tz)
+    elif evening_cycle is not None:
         # Anchor the build to the instant the cycle was resolved, not a second clock read.
         base_date = pendulum.instance(evening_cycle.execution_local_datetime).in_tz(tz)
     else:
@@ -4057,6 +4072,9 @@ async def main() -> None:
         final_result.text,
         canonical_hashtags=_cy_daily_hashtags(final_result.text, mode) if use_format_v2 else None,
     )
+    if morning_cycle is not None:
+        morning_cycle.require_text(final_result.text)
+        morning_cycle.require_open()
     # Reorder only Telegram delivery chunks, not the weather text used by
     # visual generation, date receipts, diagnostics and existing safeguards.
     delivery_text = final_result.text
@@ -4191,6 +4209,9 @@ async def main() -> None:
         )
         return
 
+    if morning_cycle is not None:
+        morning_cycle.require_target(text_target_date)
+        morning_cycle.require_open()
     text_block = _cy_evening_send_gate("text_send", text_target_date)
     if text_block and evening_cycle is not None:
         image_ids = [mid for mid in (image_result.get("message_ids") or []) if isinstance(mid, int)]
@@ -4261,6 +4282,13 @@ async def main() -> None:
             if not night_delivery.fresh_at(dt.datetime.now(dt.timezone.utc)):
                 raise RuntimeError('CY_NIGHT_MINIMUM_R6_BLOCKED: EXPIRED_DURING_TEXT_SEND')
         emma_send_kwargs = {"before_chunk": _night_before_chunk, "require_confirmed_ids": True}
+    if morning_cycle is not None:
+        existing_before_chunk = emma_send_kwargs.get("before_chunk")
+        def _morning_before_chunk() -> None:
+            if existing_before_chunk is not None:
+                existing_before_chunk()
+            morning_cycle.require_open()
+        emma_send_kwargs = {"before_chunk": _morning_before_chunk, "require_confirmed_ids": True}
     try:
         sent_message_ids = await _send_telegram_text_chunks(
             bot,
