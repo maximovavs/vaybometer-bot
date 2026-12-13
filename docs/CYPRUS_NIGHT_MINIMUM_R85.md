@@ -35,6 +35,35 @@ time is required.
   frost and road ice `UNKNOWN`, even after three successful records. A short
   smoke pilot is not overnight accuracy, verified station-time or source approval.
 
+## Offline review of an adapter refresh
+
+The v1 authorization already accepts a newly reviewed adapter PR and its **own**
+signed squash; no runtime allowlist or alternative anchor is required. After
+independent code merges, review a real adapter refresh and let its squash become
+the exact anchor. A later unrelated code or workflow merge blocks activation
+again. Do not repoint an older PR at a newer SHA or expand collector scope.
+
+The offline review helper checks that a successful canonical PR job actually
+tested the same tree as the signed adapter squash. Use a reviewer-controlled
+JSON snapshot with five keys: `pr` (merged PR metadata), `main` (exact current
+main commit REST metadata including verification), `ci` (run metadata),
+`job` (the successful Offline regressions job with steps), and `checkout`
+(the Git commit object for the actual synthetic merge). Save the complete
+canonical job log separately. Evidence must come from the trusted repository,
+not from candidate-controlled text; the helper does not fetch or authenticate
+saved files and must not be used to approve old main as current. CI head and a
+green badge alone do not prove tree parity.
+
+```sh
+python -I -B tools/night_minimum_probe/r85_anchor_review.py \
+  snapshot.json canonical-job.log --pr PR --head FULL_HEAD \
+  --ci RUN_ID --main FULL_SIGNED_SQUASH
+```
+
+A PASS is an **offline evidence result only**. It does not activate the pilot,
+create a claim or permit provider calls; exact date, approvals, licensing,
+repository and live collector guards below remain unchanged.
+
 ## Future activation — deliberately not part of offline PR/merge
 
 Set only `CY_NIGHT_R85_AUTHORIZATION` in a separately authorized activation,
