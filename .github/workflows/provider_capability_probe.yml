@@ -6,7 +6,7 @@ name: Cyprus provider capability probe (diagnostic)
       mode:
         description: Offline plan or separately authorized metadata-only GETs
         type: choice
-        options: [offline, metadata, gemini-metadata]
+        options: [offline, metadata, gemini-metadata, pollinations-quest-metadata]
         default: offline
         required: true
       expected_sha:
@@ -50,7 +50,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           case "$MODE" in
             offline) ;;
-            metadata|gemini-metadata)
+            metadata|gemini-metadata|pollinations-quest-metadata)
               test "$ACK" = true
               [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
               test "$EXPECTED_SHA" = "$GITHUB_SHA"
@@ -66,6 +66,11 @@ jobs:
           test "$(git hash-object -- cyprus_provider_image_qa.py)" = 5a1a20389ebca75ee7777dcc7ce9233fafe75b5c
           test "$(git hash-object -- world_en/imagegen.py)" = 19b8a00ed19d2486ceb423a61151f1e19b4ff056
           test "$(git hash-object -- world_en/pollinations_quest.py)" = bfe880717089347f2f45b7142ef954cd04d9994f
+          if test "$MODE" = pollinations-quest-metadata; then
+            test "$(git hash-object -- world_en/__init__.py)" = 35ac754b37c229403db824d436517c300b0d8a01
+            test "$(git hash-object -- tools/provider_capability_probe/quest_metadata.py)" = 14baa0902ad97284b851207a8755cda110550f9d
+            test "$(git hash-object -- tests/test_cyprus_quest_metadata.py)" = b58a551e3be7fa1b60164db178b4232e9c54c901
+          fi
           python3 -I -B -c 'import sys; assert sys.platform.startswith("linux") and sys.version_info >= (3, 11)'
           umask 077
           mkdir -- "$RUNNER_TEMP/cyprus-provider-capability"
@@ -77,6 +82,17 @@ jobs:
           grep -Eq '^Ran 49 tests in ' "$log"
           grep -Fxq 'OK' "$log"
           grep -Fxq 'Network attempts: 0' "$log"
+      - name: Quest metadata offline preflight (no secrets)
+        if: success() && inputs.mode == 'pollinations-quest-metadata'
+        run: |
+          set -euo pipefail
+          # No dependency installation or provider access. A missing requests
+          # dependency or failed offline test stops before secret injection.
+          log="$RUNNER_TEMP/cyprus-provider-capability/quest-offline.log"
+          timeout --signal=TERM --kill-after=5s 60s python3 -I -B tests/test_cyprus_quest_metadata.py 2>&1 | tee "$log"
+          grep -Eq '^Ran 25 tests in ' "$log"
+          grep -Fxq 'OK' "$log"
+          grep -Fxq 'Quest metadata audited network/subprocess attempts: 0' "$log"
       - name: Offline plan (no secrets)
         if: success() && inputs.mode == 'offline'
         run: python3 -I -B tools/provider_capability_probe/probe.py
@@ -101,6 +117,25 @@ jobs:
           umask 077
           ulimit -f 128
           timeout --signal=TERM --kill-after=5s 60s python3 -I -B tools/provider_capability_probe/probe.py --live-metadata --acknowledge-read-only --provider gemini > "$RUNNER_TEMP/cyprus-provider-capability/raw.json" 2>/dev/null
+      - name: Pollinations Quest metadata GETs only (separate authorization required)
+        if: success() && inputs.mode == 'pollinations-quest-metadata' && inputs.acknowledge_read_only
+        env:
+          POLLINATIONS_TOKEN: ${{ secrets.POLLINATIONS_TOKEN }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ulimit -f 128
+          # Preserve valid BLOCKED diagnostic reports; never retry or log raw data.
+          rc=0
+          timeout --signal=TERM --kill-after=5s 35s python3 -I -B tools/provider_capability_probe/quest_metadata.py --live-metadata --acknowledge-read-only --expected-sha "$EXPECTED_SHA" > "$RUNNER_TEMP/cyprus-provider-capability/quest-raw.json" 2>/dev/null || rc=$?
+          test "$rc" = 0 || test "$rc" = 2
+      - name: Validate Quest metadata report allowlist (no secrets)
+        if: success() && inputs.mode == 'pollinations-quest-metadata' && inputs.acknowledge_read_only
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I -B tools/provider_capability_probe/quest_metadata.py --validate-report
       - name: Validate report allowlist (no secrets)
         if: success() && (inputs.mode == 'metadata' || inputs.mode == 'gemini-metadata') && inputs.acknowledge_read_only
         env:
@@ -224,7 +259,7 @@ jobs:
           print('PROBE_REPORT_ALLOWLIST_PASS')
           PY
       - name: Upload validated metadata JSON only
-        if: success() && (inputs.mode == 'metadata' || inputs.mode == 'gemini-metadata') && inputs.acknowledge_read_only
+        if: success() && (inputs.mode == 'metadata' || inputs.mode == 'gemini-metadata' || inputs.mode == 'pollinations-quest-metadata') && inputs.acknowledge_read_only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cyprus-provider-capability-metadata-${{ github.run_id }}-${{ github.run_attempt }}
