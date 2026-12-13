@@ -765,7 +765,7 @@ def manual_dispatch_morning_and_fx_are_unchanged() -> None:
             cy_cycle_date.evening_cycle_from_environment = tracking
             try:
                 morning = h.run(["safe_test_post.py", "--mode", "morning", "--chat-id", "777", "--send",
-                                 "--no-test-label", "--date", "2026-10-13"], schedule="10 5 * * *", anchor=False)
+                                 "--no-test-label", "--date", "2026-10-13"], event="workflow_dispatch", schedule="", anchor=False)
             finally:
                 cy_cycle_date.evening_cycle_from_environment = real_from_env
             assert morning["code"] == 0, morning["stdout"][-2000:]
