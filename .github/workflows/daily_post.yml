@@ -152,6 +152,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Anchor Cyprus scheduled morning cycle
+        if: github.event_name == 'schedule'
+        run: python3 cy_morning_cycle.py --github-env "$GITHUB_ENV"
+
       - name: Restore .cache (FX + intermarket deltas)
         uses: actions/cache@v4
         with:
@@ -233,6 +237,10 @@ jobs:
           from zoneinfo import ZoneInfo
 
           def _target_date() -> str:
+              from cy_morning_cycle import active_cycle
+              cycle = active_cycle()
+              if cycle is not None:
+                  return cycle.target_date
               wd = (os.getenv("WORK_DATE") or "").strip()
               if wd:
                   return wd[:10]
@@ -276,7 +284,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -n "${WORK_DATE:-}" ]; then
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            TARGET_DATE="$(python3 -c 'from cy_morning_cycle import active_cycle; print(active_cycle().target_date)')"
+          elif [ -n "${WORK_DATE:-}" ]; then
             TARGET_DATE="${WORK_DATE:0:10}"
           else
             TARGET_DATE="$(TZ="${TZ:-Asia/Nicosia}" date +%F)"
@@ -380,7 +390,10 @@ jobs:
           wd = (os.getenv("WORK_DATE") or "").strip()
 
           event_schedule = (os.getenv("GITHUB_EVENT_SCHEDULE") or "").strip()
-          target_date = cy_morning_target_date(wd, os.getenv("TZ", "Asia/Nicosia"))
+          from cy_morning_cycle import active_cycle
+          morning_cycle = active_cycle()
+          target_date = (morning_cycle.target_date if morning_cycle is not None
+                         else cy_morning_target_date(wd, os.getenv("TZ", "Asia/Nicosia")))
           if scheduled_run and event_schedule in ("10 5 * * *", "45 9 * * *"):
               receipt_path = cy_morning_delivery_path(target_date)
               print(f"CY_MORNING_DELIVERY_TARGET_DATE: {target_date}")
@@ -691,6 +704,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Anchor Cyprus scheduled morning image recovery cycle
+        run: python3 cy_morning_cycle.py --github-env "$GITHUB_ENV"
+
       - name: Restore .cache (delivery receipts)
         uses: actions/cache@v4
         with:
@@ -728,7 +744,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          export CY_RECOVERY_TARGET_DATE="$(TZ="${TZ:-Asia/Nicosia}" date +%F)"
+          export CY_RECOVERY_TARGET_DATE="$(python3 -c 'from cy_morning_cycle import active_cycle; print(active_cycle().target_date)')"
           export CY_RECOVERY_POST_TYPE="morning"
           python .github/scripts/restore_cy_visual_snapshot.py
 
