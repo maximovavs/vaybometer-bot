@@ -5,6 +5,7 @@ import asyncio
 from datetime import date, datetime, timezone
 import json
 from pathlib import Path
+from typing import Callable
 
 try:
     from telegram.error import RetryAfter as _RetryAfter
@@ -111,10 +112,18 @@ def restore_pending(source_dir: Path, destination_dir: Path) -> int:
 async def send_photo_with_retry(
     bot: object, *, chat_id: int, image_path: Path, caption: str,
     reservation: Path | None = None,
+    before_attempt: Callable[[], None] | None = None,
 ) -> tuple[object, list[dict]]:
     """Only a concrete Telegram 429 is retryable after invoking send_photo."""
     attempts: list[dict] = []
     for index in range(1, 5):
+        if before_attempt is not None:
+            try:
+                before_attempt()
+            except Exception:
+                # No request in this attempt; every preceding attempt was a definite 429.
+                clear_pending(reservation)
+                raise
         try:
             photo = image_path.open("rb")
         except OSError:

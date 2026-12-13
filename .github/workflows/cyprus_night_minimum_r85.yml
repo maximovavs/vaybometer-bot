@@ -1,0 +1,139 @@
+name: Cyprus R8.5 one shadow pilot (OFF unless separately authorized)
+on:
+  schedule:
+    # Winter Cyprus 14:17; summer 15:17. Actual capture uses Asia/Nicosia.
+    - cron: '17 12 * * *'
+permissions: {}
+concurrency:
+  group: cy-night-r85-one-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: >-
+      github.repository == 'maximovavs/vaybometer-bot' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'schedule' &&
+      github.run_attempt == '1' && vars.CY_NIGHT_R85_AUTHORIZATION != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 270
+    permissions:
+      contents: write # only permanent create-only claim in prepare step
+      pull-requests: read
+      actions: read
+    env:
+      R85_AUTHORIZATION: ${{ vars.CY_NIGHT_R85_AUTHORIZATION }}
+      R85_EVENT_SCHEDULE: ${{ github.event.schedule }}
+    steps:
+      - name: Gate exact authorized date (no other dates, no catch-up)
+        id: gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          # UTC noon and Cyprus civil date coincide, check local zone explicitly.
+          root="$RUNNER_TEMP/cy-night-r85-$GITHUB_RUN_ID/evidence"
+          authorized=$(printf '%s' "$R85_AUTHORIZATION" | jq -er '.date | strings') || authorized=INVALID
+          if [[ "$authorized" != INVALID && "$authorized" != "$(TZ=Asia/Nicosia date +%F)" ]]; then
+            echo 'active=false' >> "$GITHUB_OUTPUT"
+            echo 'R85: inactive date; no claim or provider requests'
+            exit 0
+          fi
+          echo 'active=true' >> "$GITHUB_OUTPUT"
+          umask 077
+          mkdir -p "$(dirname "$root")"
+          mkdir "$root"
+          echo "R85_EVIDENCE=$root" >> "$GITHUB_ENV"
+          printf '{"run_id":"%s","stage":"BOOTSTRAP","started_at_utc":"%s"}\n' "$GITHUB_RUN_ID" "$(date -u +%FT%TZ)" > "$root/bootstrap.json"
+          if [[ "$authorized" == INVALID ]]; then
+            printf '%s\n' '{"status":"STOP","reason":"AUTH_SCHEMA_INVALID"}' > "$root/gate_stop.json"
+            exit 2
+          fi
+      - name: Checkout scheduled immutable revision
+        if: steps.gate.outputs.active == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Python 3.11
+        if: steps.gate.outputs.active == 'true'
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11'
+      - name: Early wait, fresh guards, one durable claim
+        if: steps.gate.outputs.active == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          version="$(timeout --version)"
+          [[ "$version" == *"GNU coreutils"* ]]
+          # Prove the same clean runtime used by capture before consuming claim.
+          env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
+            python -I -B -c 'import multiprocessing as m, ssl, sys; assert sys.version_info[:2] == (3,11) and "fork" in m.get_all_start_methods()'
+          python -I -B tools/night_minimum_probe/r85_autonomous.py prepare --repo "$GITHUB_WORKSPACE" --evidence "$R85_EVIDENCE"
+      - name: ONE foreground capture (no GitHub or provider credentials)
+        if: steps.gate.outputs.active == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # Clear runner/secret/proxy credentials before starting the capture.
+          env -i PATH="$PATH" HOME="$HOME" LANG=C.UTF-8 LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            GITHUB_REF="$GITHUB_REF" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_SHA="$GITHUB_SHA" \
+            RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_OS="$RUNNER_OS" \
+            R85_EVENT_SCHEDULE="$R85_EVENT_SCHEDULE" R85_AUTHORIZATION="$R85_AUTHORIZATION" \
+            timeout --signal=KILL 5400s python -I -B tools/night_minimum_probe/r85_autonomous.py capture --repo "$GITHUB_WORKSPACE" --evidence "$R85_EVIDENCE"
+      - name: Package terminal or partial evidence
+        id: package
+        if: always() && steps.gate.outputs.active == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          rc=0
+          if [[ -f tools/night_minimum_probe/r85_autonomous.py ]]; then
+            python3 -I -B tools/night_minimum_probe/r85_autonomous.py finalize --repo "$GITHUB_WORKSPACE" --evidence "$R85_EVIDENCE" || rc=$?
+          else
+            # Checkout/gate failure: no capture code ran. Preserve bootstrap
+            # with zero provider counts, without claiming native acceptance.
+            python3 -I -B - "$R85_EVIDENCE" <<'PY'
+          import hashlib, json, pathlib, sys, zipfile
+          root=pathlib.Path(sys.argv[1]); out=root.parent/'R85_Evidence.zip'
+          entries={p.name:p.read_bytes() for p in root.glob('*.json') if p.is_file() and not p.is_symlink()}
+          assert set(entries) <= {'bootstrap.json','gate_stop.json'}
+          summary=dict(status='STOP',reason='BOOTSTRAP_OR_CHECKOUT_FAILED',capture_started=False,claim_state='NOT_ATTEMPTED',confirmed_get_invocations=0,confirmed_connection_attempts=0,get_invocations_upper_bound=0,connection_attempts_upper_bound=0,actual_counts_exact=True,budget_eur=0,publication_eligible=False,source_approval='MISSING',night_minimum_c=None,frost_status='UNKNOWN',road_ice_status='UNKNOWN',files={k:{'bytes':len(v),'sha256':hashlib.sha256(v).hexdigest()} for k,v in entries.items()})
+          with zipfile.ZipFile(out,'x',zipfile.ZIP_DEFLATED) as z:
+              for name,raw in entries.items(): z.writestr(name,raw)
+              z.writestr('R85_manifest.json',json.dumps(summary,sort_keys=True)+'\n')
+          out.with_suffix('.zip.sha256').write_text(hashlib.sha256(out.read_bytes()).hexdigest()+'  '+out.name+'\n')
+          PY
+            rc=2
+          fi
+          out="$(dirname "$R85_EVIDENCE")/R85_Evidence.zip"
+          if [[ -f "$out" && -f "$out.sha256" ]]; then
+            echo 'archive_ready=true' >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
+      - name: Retain evidence ZIP
+        if: always() && steps.gate.outputs.active == 'true' && steps.package.outputs.archive_ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cy-night-r85-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cy-night-r85-${{ github.run_id }}/R85_Evidence.zip*
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: false
+      - name: Preserve partial files if packaging failed
+        if: always() && steps.gate.outputs.active == 'true' && steps.package.outputs.archive_ready != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cy-night-r85-partial-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cy-night-r85-${{ github.run_id }}/evidence/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: false

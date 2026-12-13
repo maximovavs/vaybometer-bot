@@ -31,6 +31,13 @@ jobs:
             "Pillow>=10,<12" \
             "python-telegram-bot>=20,<21"
 
+      - name: Run R8.5 autonomous shadow pilot guards offline
+        env:
+          GH_TOKEN: ""
+          GITHUB_TOKEN: ""
+          R85_AUTHORIZATION: ""
+        run: python -I -B tests/test_cyprus_night_r85.py
+
       - name: Run Night Minimum R5 diagnostics offline
         env:
           OPENAI_API_KEY: ""
@@ -239,6 +246,7 @@ jobs:
           python tools/test_cyprus_image_fallback.py
           python tools/test_cyprus_photo_delivery.py
           python tools/test_cy_cycle_date.py
+          python -B tools/test_cy_morning_cycle_r1.py
           python tools/test_cyprus_visual_workflow.py
           python tools/test_format_v2_cy.py
           python tools/test_format_v2_morning_cy.py
