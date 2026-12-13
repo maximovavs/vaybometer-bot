@@ -36,7 +36,9 @@ jobs:
           GH_TOKEN: ""
           GITHUB_TOKEN: ""
           R85_AUTHORIZATION: ""
-        run: python -I -B tests/test_cyprus_night_r85.py
+        run: |
+          python -I -B tests/test_cyprus_night_r85.py
+          python -I -B tests/test_cyprus_night_r85_anchor_review.py
 
       - name: Run Night Minimum R5 diagnostics offline
         env:
