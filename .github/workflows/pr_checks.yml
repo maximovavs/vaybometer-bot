@@ -186,6 +186,7 @@ jobs:
             tools/test_sup_safety_cy.py \
             tools/test_visual_cy.py \
             tools/test_weekly_forecast.py \
+            tools/test_cy_weekly_safety.py \
             tools/test_weekly_workflow_schedule.py
 
       - name: Run Gemini migration checks offline
@@ -291,6 +292,7 @@ jobs:
           )
           python tools/test_air_cy.py
           python tools/test_weekly_forecast.py
+          python tools/test_cy_weekly_safety.py
           python tools/test_cyprus_weekly_photo_cover.py
           python tools/test_cyprus_weekly_architecture_r12.py
           python tools/test_cyprus_weekly_legacy_background_r12h2.py

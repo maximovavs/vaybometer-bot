@@ -16,7 +16,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from editorial_voice import build_weekly_meaning
 from settings_cy import INLAND_CITIES, MARINE_CITIES
 from weekly_cover import render_weekly_cover
 from weekly_snapshot import (
@@ -343,8 +342,10 @@ def _weather_metrics_for_payload(weather_payload: dict[str, Any], start: date) -
     if conflict:
         field_complete["wind"] = field_complete["gust"] = False
     hazards = {}
+    dated_hazards: dict[str, set[tuple[date, str]]] = {}
     def add(reason, row):
         hazards.setdefault(reason, set()).add(row["city"])
+        dated_hazards.setdefault(reason, set()).add((row["date"], row["city"]))
     for row in rows:
         if row.get("code") in _WEEKLY_WMO_HAZARDS:
             add(_WEEKLY_WMO_HAZARDS[row["code"]], row)
@@ -360,7 +361,8 @@ def _weather_metrics_for_payload(weather_payload: dict[str, Any], start: date) -
                        ["гроза с градом", "гроза", "ледяной дождь", "сильный ледяной дождь",
                         "сильные порывы", "сильный ветер", *_WEEKLY_WMO_HAZARDS.values()])
                         if reason in hazards},
-                   wind_conflict=conflict)
+                   wind_conflict=conflict, dated_hazards=dated_hazards, editorial_rows=rows,
+                   editorial_city_count=len(names))
     return metrics
 
 
@@ -454,30 +456,93 @@ def _weekly_cautions(metrics):
     }
 
 
+def _editorial_date(target: date) -> str:
+    return f"{target.day:02d}.{target.month:02d}"
+
+
+def _editorial_points(points: set[tuple[date, str]]) -> str:
+    grouped: dict[date, list[str]] = {}
+    for day, city in sorted(points):
+        grouped.setdefault(day, []).append(city)
+    return "; ".join(f"{_editorial_date(day)}: {', '.join(cities)}" for day, cities in grouped.items())
+
+
+def _walk_days(metrics: dict[str, Any]) -> list[str]:
+    """Compare only complete day-level land evidence. Never infer marine windows."""
+    if not metrics.get("coverage_complete"):
+        return []
+    by_day: dict[date, list[dict[str, Any]]] = {}
+    for row in metrics.get("editorial_rows", []):
+        by_day.setdefault(row["date"], []).append(row)
+    calm, difficult = [], []
+    for day, rows in sorted(by_day.items()):
+        if len(rows) != metrics["editorial_city_count"] or any(
+            row.get("wind_conflict") or _weekly_rain_flag(row) is None
+            or any(row.get(k) is None for k in ("gust", "wind", "tmax", "uv", "precip_sum", "code"))
+            for row in rows
+        ):
+            continue
+        wet = any(_weekly_rain_flag(row) or row["precip_sum"] > 0 for row in rows)
+        gust, wind, hot, uv = (max(row[k] for row in rows) for k in ("gust", "wind", "tmax", "uv"))
+        codes = {row["code"] for row in rows}
+        if (
+            codes <= {0, 1, 2, 3} and not wet and gust < _WEEKLY_WIND_CAUTION_MS
+            and wind < _WEEKLY_SEVERE_WIND_MS and hot < _WEEKLY_HOT_C and uv < _WEEKLY_UV_HIGH
+        ):
+            calm.append(day)
+        elif (
+            wet or codes.intersection(_WEEKLY_WMO_HAZARDS)
+            or codes.intersection({45, 48, 71, 73, 77, 85})
+            or gust >= _WEEKLY_SEVERE_GUST_MS or wind >= _WEEKLY_SEVERE_WIND_MS
+            or hot >= _WEEKLY_HOT_C or uv >= _WEEKLY_UV_HIGH
+        ):
+            difficult.append(day)
+    if not calm or not difficult:
+        return []
+    return [
+        "Для прогулок спокойнее по прогнозу: " + ", ".join(map(_editorial_date, calm)) + ".",
+        "Условия для прогулок сложнее: " + ", ".join(map(_editorial_date, difficult)) + ". Проверь прогноз по маршруту перед выходом.",
+    ]
+
+
 def _main_background(metrics: dict[str, Any]) -> str:
     hazards = metrics.get("hazards", {})
-    cautions = _weekly_cautions(metrics)
-    # Compact first line for the unchanged legacy cover; full evidence below.
     if hazards:
         first = next(iter(hazards))
-        return "По прогнозу: " + first + (" и другие риски." if len(hazards) > 1 else ".")
-    if cautions["heat"]:
-        return "По прогнозу местами жара."
-    if cautions["wind"]:
-        return "По прогнозу заметные порывы."
-    if metrics.get("rain"):
-        return "По прогнозу местами осадки."
-    if cautions["uv"]:
-        return "По прогнозу высокий УФ."
-    if metrics.get("fog") or metrics.get("snow"):
-        return "По прогнозу местами туман или снег." if metrics.get("fog") and metrics.get("snow") else ("По прогнозу местами туман." if metrics.get("fog") else "По прогнозу местами снег.")
-    return _weekly_limit(metrics) or "Ориентиры недели по прогнозу для острова."
+        evidence = sorted(metrics.get("dated_hazards", {}).get(first, set()))
+        # Keep the lead to one dated point; weather retains all affected locations.
+        point = _editorial_points(set(evidence[:1]))
+        return f"По прогнозу: {first}" + (f" ({point})." if point else ".")
+    rows = metrics.get("editorial_rows", [])
+    for label, key, predicate, unit in (
+        ("жара", "tmax", lambda row: (row.get("tmax") or 0) >= _WEEKLY_HOT_C, "°C"),
+        ("заметные порывы", "gust", lambda row: (row.get("gust") or 0) >= _WEEKLY_WIND_CAUTION_MS, " м/с"),
+        ("осадки", "precip_sum", lambda row: _weekly_rain_flag(row) is True or (row.get("precip_sum") or 0) > 0, " мм"),
+        ("высокий УФ", "uv", lambda row: (row.get("uv") or 0) >= _WEEKLY_UV_HIGH, ""),
+        ("туман", None, lambda row: row.get("code") in (45, 48), ""),
+        ("снег", None, lambda row: row.get("code") in (71, 73, 77, 85, 86), ""),
+    ):
+        matching = [row for row in rows if predicate(row)]
+        if not matching:
+            continue
+        values = [row[key] for row in matching if key and row.get(key) is not None]
+        if label == "осадки" and max(values, default=0) == 0:
+            values = []
+        peak = max(values) if values else None
+        points = sorted({(row["date"], row["city"]) for row in matching if peak is None or row.get(key) == peak})
+        value = f" до {peak:g}{unit}" if peak is not None else ""
+        return f"По прогнозу: {label}{value} ({_editorial_points(set(points[:1]))})."
+    if metrics.get("field_complete", {}).get("tmax"):
+        return f"Днём по прогнозу: {metrics['tmax_min']:g}–{metrics['tmax_max']:g}°C."
+    return _weekly_limit(metrics)
 
 
 def _weather_line(metrics: dict[str, Any]) -> str:
     lines = [_weekly_limit(metrics)] if _weekly_limit(metrics) else []
     for reason, cities in metrics.get("hazards", {}).items():
-        lines.append(f"По прогнозу: {reason} — {', '.join(cities)}.")
+        evidence = metrics.get("dated_hazards", {}).get(reason, set())
+        detail = _editorial_points(set(sorted(evidence)[:1]))
+        lines.append(f"По прогнозу: {reason} — {', '.join(cities)}" + (f" (например, {detail})." if detail and len(evidence) > 1 else f" ({detail})." if detail else "."))
     cautions = _weekly_cautions(metrics)
     if cautions["wind"]:
         if _weekly_at_least(metrics, "gust_max", _WEEKLY_WIND_CAUTION_MS):
@@ -631,15 +696,22 @@ def _lunar_lines(start: date, lunar_data: dict[str, Any] | None, astro_events: l
         phase = str(rec.get("phase_name") or rec.get("phase") or "")
         low = phase.lower()
         if "полн" in low:
-            out.append(f"🌕 {d.day:02d}.{d.month:02d}: Полнолуние — лучше закрывать хвосты и подводить итоги.")
+            out.append(f"🌕 {d.day:02d}.{d.month:02d}: Полнолуние.")
             break
         if "новол" in low:
-            out.append(f"🌑 {d.day:02d}.{d.month:02d}: Новолуние — мягко планировать новое без рывков.")
+            out.append(f"🌑 {d.day:02d}.{d.month:02d}: Новолуние.")
             break
-    percents = [_num(rec.get("percent") or rec.get("illumination")) for _d, rec in records]
-    percents = [p for p in percents if p is not None]
+    percents = [
+        (day, _num(rec.get("percent", rec.get("illumination"))))
+        for day, rec in records
+    ]
+    percents = [(day, p) for day, p in percents if p is not None and 0 <= p <= 100]
     if percents:
-        out.append(f"✨ Освещённость Луны: примерно {_fmt_num(percents[0])}→{_fmt_num(percents[-1])}% — темп недели лучше держать ровным.")
+        first_day, first = percents[0]
+        last_day, last = percents[-1]
+        first_label = f"{_editorial_date(first_day)}: примерно {_fmt_num(first)}%"
+        last_label = f"; {_editorial_date(last_day)}: примерно {_fmt_num(last)}%" if last_day != first_day else ""
+        out.append(f"✨ Освещённость Луны: {first_label}{last_label}.")
     voc = []
     for d, rec in records:
         raw = rec.get("void_of_course") or rec.get("voc")
@@ -648,12 +720,10 @@ def _lunar_lines(start: date, lunar_data: dict[str, Any] | None, astro_events: l
             if interval:
                 voc.append(interval)
     if voc:
-        out.append("⚫️ VoC: " + "; ".join(voc[:2]) + " — не перегружать расписание.")
+        out.append("⚫️ VoC: " + "; ".join(voc[:2]) + ".")
     for event in astro_events[:2]:
         tail = "; ".join(x for x in (event.get("tone"), event.get("advice")) if x)
         out.append(f"🪐 {event['date'][8:10]}.{event['date'][5:7]}: {event['title']}" + (f" — {tail}." if tail else "."))
-    if not out:
-        out.append("Лунный фон недели спокойный: планируй важное без спешки и оставляй буфер.")
     return out[:4]
 
 
@@ -667,10 +737,6 @@ def _plan_lines(metrics: dict[str, Any], poor_air: bool, elevated_kp: bool, luna
         lines.append("• при опасных явлениях отложить прогулки и выходы на воду; проверить актуальные предупреждения;")
     if state == "incomplete":
         lines.append("• ориентироваться на ежедневные прогнозы: полный недельный прогноз пока не собран;")
-    elif state == "partial":
-        lines.append("• неподтверждённые показатели сверять с ежедневными прогнозами;")
-    else:
-        lines.append("• решения по конкретным дням сверять с ежедневными прогнозами;")
     if cautions["wind"]:
         lines.append("• оставлять буфер на дорогу и проверять ветер перед выходом;")
     if metrics.get("rain") or metrics.get("fog") or metrics.get("snow"):
@@ -730,11 +796,10 @@ def build_weekly_forecast(
     lunar = _lunar_lines(start, lunar_data, astro_events)
     plan = _plan_lines(metrics, poor_air, elevated_kp, lunar)
     water_sport = _water_sport_lines(metrics)
-    state = _weekly_state(metrics)
-    if state == "partial":
-        weekly_meaning = "Прогноз охватывает все 7 дат по острову; выводы только по подтверждённым показателям."
-    else:
-        weekly_meaning = build_weekly_meaning(REGION_NAME, start, metrics if state == "complete" else {})
+    walk = _walk_days(metrics)
+    weekly_meaning = ["", "🌿 Смысл недели", *walk] if walk else []
+    lunar_section = ["", "🌙 Луна и астроритм (интерпретация)", *lunar] if lunar else []
+    plan_section = ["", "✅ Как прожить неделю", *plan] if plan else []
     delta_section = ["", "↔️ К прошлому недельному прогнозу", *delta_lines] if delta_lines and metrics["coverage_complete"] else []
 
     lines = [
@@ -742,9 +807,7 @@ def build_weekly_forecast(
         "",
         "✨ Главный фон недели",
         _main_background(metrics),
-        "",
-        "🌿 Смысл недели",
-        weekly_meaning,
+        *weekly_meaning,
         "",
         "🌦 Погода",
         _weather_line(metrics),
@@ -760,13 +823,9 @@ def build_weekly_forecast(
         "",
         "🧲 Космопогода сейчас",
         space,
-        "",
-        "🌙 Луна и астроритм (интерпретация)",
-        *lunar,
+        *lunar_section,
         *delta_section,
-        "",
-        "✅ Как прожить неделю",
-        *plan,
+        *plan_section,
         "",
         _weekly_hashtags(sea_temps, poor_air, kp_tuple, lunar),
     ]
