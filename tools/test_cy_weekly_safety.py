@@ -101,7 +101,7 @@ def roundtrip(payload, previous=None, start=START):
 
 
 def section(text, heading):
-    return text.split(heading+"\n", 1)[1].split("\n\n", 1)[0]
+    return text.partition(heading+"\n")[2].split("\n\n", 1)[0]
 
 
 def test_complete_cold_island_no_reassurance():
@@ -308,12 +308,44 @@ def test_photo_source_contract():
         else:
             raise AssertionError("unsafe/incomplete text admitted to strict photo")
 
+    
+def test_editorial_date_region_walk_contrast_and_cover_veto():
+    from weekly_photo_cover_cy import _source_guard, _ROUTINE_SPORT
+
+    data = island()
+    data["Troodos"]["daily"][CODE][1] = 95
+    text, _ = roundtrip(data)
+    lead = section(text, "✨ Главный фон недели")
+    assert "гроза" in lead and "15.12: Тродос" in lead and "Пафос" not in lead
+    days = section(text, "🌿 Смысл недели").splitlines()
+    assert "14.12" in days[0] and "15.12" not in days[0]
+    assert "15.12" in days[1] and "14.12" not in days[1]
+    assert tuple(section(text, "🏄 Вода и спорт").splitlines()) == _ROUTINE_SPORT
+    try:
+        _source_guard(text)
+    except ValueError as exc:
+        assert "omission" in str(exc) or "warning" in str(exc)
+    else:
+        raise AssertionError("The cover admitted a warning it cannot fully represent")
+
+    incomplete = {"Troodos": data["Troodos"]}
+    partial, _ = roundtrip(incomplete)
+    assert "15.12: Тродос" in section(partial, "✨ Главный фон недели")
+    assert "Полный прогноз на все 7 дней пока не собран" in partial
+    assert "Для прогулок спокойнее" not in partial
+
+    tied, _ = roundtrip(island())
+    assert "Для прогулок спокойнее" not in tied
+    assert "Лунный фон недели спокойный" not in tied
+    assert _source_guard(tied)[1:3] == ("24–24°C", "20°C")
+
 
 TESTS = (test_complete_cold_island_no_reassurance, test_independent_hazards_and_marine_veto,
          test_partial_temperature_preserves_f1, test_missing_or_wrong_city_not_island_complete,
          test_invalid_wind_keeps_other_metrics, test_rain_conflicts_and_aliases,
          test_calendar_and_temperature_unit_independence, test_legacy_delta_provenance,
-         test_thresholds_and_mountain_snow, test_cyprus_matrix_54, test_photo_source_contract)
+         test_thresholds_and_mountain_snow, test_cyprus_matrix_54, test_photo_source_contract,
+         test_editorial_date_region_walk_contrast_and_cover_veto)
 
 if __name__ == "__main__":
     for test in TESTS:

@@ -117,8 +117,9 @@ def test_weekly_forecast_structure_without_optional_config() -> None:
     text = _base_text()
     assert "🗓 Вайб недели" in text
     assert "✨ Главный фон недели" in text
-    assert "🌿 Смысл недели" in text
-    assert text.index("✨ Главный фон недели") < text.index("🌿 Смысл недели") < text.index("🌦 Погода")
+    # This fixture has elevated UV every day, not comparative walk guidance.
+    assert "🌿 Смысл недели" not in text
+    assert text.index("✨ Главный фон недели") < text.index("🌦 Погода")
     assert "🌦 Погода" in text
     assert "🌊 Море" in text
     assert "Море: средняя вода" not in text
