@@ -340,12 +340,41 @@ def test_editorial_date_region_walk_contrast_and_cover_veto():
     assert _source_guard(tied)[1:3] == ("24–24°C", "20°C")
 
 
+def test_editorial_retains_all_confirmed_hazard_date_city_pairs():
+    data = island()
+    data["Troodos"]["daily"][CODE][1] = 95
+    data["Troodos"]["daily"][CODE][4] = 95
+    data["Pafos"]["daily"][CODE][3] = 95
+    text, _ = roundtrip(data)
+    weather = section(text, "🌦 Погода")
+    assert "гроза — Пафос (17.12); Тродос (15.12, 18.12)." in weather, weather
+    assert "например" not in weather
+    assert "15.12" in section(text, "✨ Главный фон недели")
+    walk = section(text, "🌿 Смысл недели").splitlines()
+    assert "14.12" in walk[0] and "17.12" not in walk[0]
+    assert all(day in walk[1] for day in ("15.12", "17.12", "18.12"))
+    # Missing region data cannot create reassuring walk-day recommendations.
+    partial, _ = roundtrip({"Troodos": data["Troodos"]})
+    assert "гроза — Тродос (15.12, 18.12)." in partial
+    assert "Для прогулок спокойнее" not in partial
+
+    # A varied, severe week should still fit the existing single-message path.
+    stress = island(gust=25, wind=18, high=38, low=30, uv=10, rain=100, code=95, amount=30)
+    hazards = list(weekly._WEEKLY_WMO_HAZARDS)
+    for i, city in enumerate(CITIES):
+        for j in range(7):
+            stress[city]["daily"][CODE][j] = hazards[(i+j) % len(hazards)]
+    stressed, _ = roundtrip(stress)
+    assert len(stressed.encode("utf-16-le")) // 2 < 4096
+
+
 TESTS = (test_complete_cold_island_no_reassurance, test_independent_hazards_and_marine_veto,
          test_partial_temperature_preserves_f1, test_missing_or_wrong_city_not_island_complete,
          test_invalid_wind_keeps_other_metrics, test_rain_conflicts_and_aliases,
          test_calendar_and_temperature_unit_independence, test_legacy_delta_provenance,
          test_thresholds_and_mountain_snow, test_cyprus_matrix_54, test_photo_source_contract,
-         test_editorial_date_region_walk_contrast_and_cover_veto)
+         test_editorial_date_region_walk_contrast_and_cover_veto,
+         test_editorial_retains_all_confirmed_hazard_date_city_pairs)
 
 if __name__ == "__main__":
     for test in TESTS:
