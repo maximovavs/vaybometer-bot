@@ -1,0 +1,199 @@
+name: PORT-06 one-shot destination-bound quiz test
+on:
+  push:
+    branches: ['port-06-quiz-destination-only-20261229-r4']
+    paths: ['.github/workflows/port06_quiz_hashtag_probe_r4.yml']
+permissions: {}
+concurrency:
+  group: port06-quiz-hashtag-probe-r4-20261229
+  cancel-in-progress: false
+jobs:
+  isolate:
+    if: github.repository == 'maximovavs/vaybometer-bot' && github.event_name == 'push' && github.ref == 'refs/heads/port-06-quiz-destination-only-20261229-r4' && github.actor == 'maximovavs' && github.run_attempt == 1 && github.event.before == '073da9d6a1a5145399ad50f1af5a030fedb8888a' && github.event.after == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      test_fingerprint: ${{ steps.proof.outputs.test_fingerprint }}
+      checked_at: ${{ steps.proof.outputs.checked_at }}
+    steps:
+      - name: Read-only Telegram identity and destination ownership
+        id: proof
+        env:
+          TEST_TOKEN: ${{ secrets.TELEGRAM_TOKEN_TEST }}
+          TEST_CHAT: ${{ secrets.CHANNEL_ID_TEST }}
+          CY_CHAT: ${{ secrets.CHANNEL_ID }}
+          KLD_CHAT: ${{ secrets.CHANNEL_ID_KLG }}
+          EN_CHAT: ${{ secrets.TELEGRAM_CHAT_ID_EN }}
+        run: |
+          python3 -I -B - <<'PY'
+          import hashlib, json, os, re, time, urllib.request, urllib.error
+          class Stop(Exception): pass
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs): raise Stop("redirect_blocked")
+          OPENER = urllib.request.build_opener(NoRedirect())
+          def token(name):
+              value=os.environ.get(name, "").strip()
+              if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+",value): raise Stop("credential_missing_or_invalid")
+              return value
+          def channel(name):
+              value=os.environ.get(name, "").strip()
+              if not re.fullmatch(r"-100[0-9]+",value): raise Stop("channel_not_numeric")
+              return int(value)
+          def fingerprint(value): return hashlib.sha256(str(value).encode()).hexdigest()
+          def api(tok, method, data=None, allowed=()):
+              if method not in allowed: raise Stop("method_forbidden")
+              url="https://api.telegram.org/bot"+tok+"/"+method
+              if data is None: data={}
+              if method in {"getMe","getChat","getChatMember","getChatAdministrators"}:
+                  from urllib.parse import urlencode
+                  if data: url+="?"+urlencode(data)
+                  req=urllib.request.Request(url,method="GET")
+              else:
+                  if method not in {"sendPoll","sendMessage"} or data.get("chat_id")!=channel("TEST_CHAT"): raise Stop("destination_forbidden")
+                  req=urllib.request.Request(url,data=json.dumps(data,ensure_ascii=False).encode(),headers={"Content-Type":"application/json"},method="POST")
+              try:
+                  with OPENER.open(req,timeout=12) as res:
+                      if res.status!=200: raise Stop("telegram_http_failure")
+                      raw=res.read(131073)
+                      if len(raw)>131072: raise Stop("oversize_response")
+                      obj=json.loads(raw)
+              except (OSError,ValueError,urllib.error.HTTPError,urllib.error.URLError): raise Stop("telegram_response_unknown") from None
+              if not isinstance(obj,dict) or obj.get("ok") is not True or not isinstance(obj.get("result"),list if method=="getChatAdministrators" else dict): raise Stop("telegram_response_unqualified")
+              return obj["result"]
+          def positive(value): return type(value) is int and value>0
+          def identity(tok):
+              r=api(tok,"getMe",allowed=("getMe",))
+              if tok==os.environ.get("TEST_TOKEN") and r.get("first_name")!="ForTest1701": raise Stop("test_bot_name_unqualified")
+              if r.get("is_bot") is not True or not positive(r.get("id")): raise Stop("bot_identity_unqualified")
+              return r["id"]
+          def verify_channel(tok, chat):
+              r=api(tok,"getChat",{"chat_id":chat},allowed=("getChat",))
+              if r.get("id")!=chat or r.get("type")!="channel": raise Stop("channel_unqualified")
+              return r
+          def owner(tok,chat):
+              r=api(tok,"getChatAdministrators",{"chat_id":chat},allowed=("getChatAdministrators",))
+              ids=[a.get("user",{}).get("id") for a in r if isinstance(a,dict) and a.get("status")=="creator" and a.get("user",{}).get("is_bot") is False]
+              if len(ids)!=1 or not positive(ids[0]): raise Stop("channel_owner_unqualified")
+              return ids[0]
+          def test_destination(tok,chat):
+              r=verify_channel(tok,chat)
+              title=r.get("title","")
+              if not isinstance(title,str) or not re.search(r"test|тест",title,re.I): raise Stop("test_title_unqualified")
+              return owner(tok,chat)
+          def status(tok,chat,user):
+              r=api(tok,"getChatMember",{"chat_id":chat,"user_id":user},allowed=("getChatMember",))
+              if r.get("user",{}).get("id")!=user or not isinstance(r.get("status"),str): raise Stop("member_unqualified")
+              return r
+          def can_post(r): return r.get("status")=="creator" or (r.get("status")=="administrator" and r.get("can_post_messages") is True)
+          def main():
+              test_token=token("TEST_TOKEN"); test_chat=channel("TEST_CHAT"); test_id=identity(test_token)
+              test_owner=test_destination(test_token,test_chat)
+              if not can_post(status(test_token,test_chat,test_id)): raise Stop("test_bot_cannot_post")
+              # Only compare configured production destination IDs. Production credentials are not supplied.
+              prod=[channel("CY_CHAT"),channel("KLD_CHAT")]
+              if os.environ.get("EN_CHAT","").strip(): prod.append(channel("EN_CHAT"))
+              if test_chat in prod: raise Stop("test_chat_equals_production")
+              with open(os.environ["GITHUB_OUTPUT"],"a",encoding="ascii") as f:
+                  f.write(f"test_fingerprint={fingerprint(str(test_chat)+':'+str(test_id)+':'+str(test_owner))}\nchecked_at={int(time.time())}\n")
+              print("QUIZ_DESTINATION_PASS: test_bot_identity_verified=true test_chat_distinct=true test_owner_present=true sender_isolation_not_claimed=true compared_channels="+str(len(prod)))
+          if __name__=="__main__":
+              try: main()
+              except Stop as e: print("QUIZ_PREFLIGHT_STOP:"+str(e)); raise SystemExit(1) from None
+              except Exception: print("QUIZ_PREFLIGHT_STOP: unexpected"); raise SystemExit(1) from None
+          PY
+  one_poll_and_reply:
+    needs: isolate
+    if: needs.isolate.result == 'success' && github.repository == 'maximovavs/vaybometer-bot' && github.event_name == 'push' && github.ref == 'refs/heads/port-06-quiz-destination-only-20261229-r4' && github.actor == 'maximovavs' && github.run_attempt == 1 && github.event.before == '073da9d6a1a5145399ad50f1af5a030fedb8888a' && github.event.after == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: One native test quiz and one confirmed hashtag reply
+        env:
+          TEST_TOKEN: ${{ secrets.TELEGRAM_TOKEN_TEST }}
+          TEST_CHAT: ${{ secrets.CHANNEL_ID_TEST }}
+          PROOF_FINGERPRINT: ${{ needs.isolate.outputs.test_fingerprint }}
+          PROOF_AT: ${{ needs.isolate.outputs.checked_at }}
+        run: |
+          python3 -I -B - <<'PY'
+          import hashlib, json, os, re, time, urllib.request, urllib.error
+          class Stop(Exception): pass
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs): raise Stop("redirect_blocked")
+          OPENER = urllib.request.build_opener(NoRedirect())
+          def token(name):
+              value=os.environ.get(name, "").strip()
+              if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+",value): raise Stop("credential_missing_or_invalid")
+              return value
+          def channel(name):
+              value=os.environ.get(name, "").strip()
+              if not re.fullmatch(r"-100[0-9]+",value): raise Stop("channel_not_numeric")
+              return int(value)
+          def fingerprint(value): return hashlib.sha256(str(value).encode()).hexdigest()
+          def api(tok, method, data=None, allowed=()):
+              if method not in allowed: raise Stop("method_forbidden")
+              url="https://api.telegram.org/bot"+tok+"/"+method
+              if data is None: data={}
+              if method in {"getMe","getChat","getChatMember","getChatAdministrators"}:
+                  from urllib.parse import urlencode
+                  if data: url+="?"+urlencode(data)
+                  req=urllib.request.Request(url,method="GET")
+              else:
+                  if method not in {"sendPoll","sendMessage"} or data.get("chat_id")!=channel("TEST_CHAT"): raise Stop("destination_forbidden")
+                  req=urllib.request.Request(url,data=json.dumps(data,ensure_ascii=False).encode(),headers={"Content-Type":"application/json"},method="POST")
+              try:
+                  with OPENER.open(req,timeout=12) as res:
+                      if res.status!=200: raise Stop("telegram_http_failure")
+                      raw=res.read(131073)
+                      if len(raw)>131072: raise Stop("oversize_response")
+                      obj=json.loads(raw)
+              except (OSError,ValueError,urllib.error.HTTPError,urllib.error.URLError): raise Stop("telegram_response_unknown") from None
+              if not isinstance(obj,dict) or obj.get("ok") is not True or not isinstance(obj.get("result"),list if method=="getChatAdministrators" else dict): raise Stop("telegram_response_unqualified")
+              return obj["result"]
+          def positive(value): return type(value) is int and value>0
+          def identity(tok):
+              r=api(tok,"getMe",allowed=("getMe",))
+              if tok==os.environ.get("TEST_TOKEN") and r.get("first_name")!="ForTest1701": raise Stop("test_bot_name_unqualified")
+              if r.get("is_bot") is not True or not positive(r.get("id")): raise Stop("bot_identity_unqualified")
+              return r["id"]
+          def verify_channel(tok, chat):
+              r=api(tok,"getChat",{"chat_id":chat},allowed=("getChat",))
+              if r.get("id")!=chat or r.get("type")!="channel": raise Stop("channel_unqualified")
+              return r
+          def owner(tok,chat):
+              r=api(tok,"getChatAdministrators",{"chat_id":chat},allowed=("getChatAdministrators",))
+              ids=[a.get("user",{}).get("id") for a in r if isinstance(a,dict) and a.get("status")=="creator" and a.get("user",{}).get("is_bot") is False]
+              if len(ids)!=1 or not positive(ids[0]): raise Stop("channel_owner_unqualified")
+              return ids[0]
+          def test_destination(tok,chat):
+              r=verify_channel(tok,chat)
+              title=r.get("title","")
+              if not isinstance(title,str) or not re.search(r"test|тест",title,re.I): raise Stop("test_title_unqualified")
+              return owner(tok,chat)
+          def status(tok,chat,user):
+              r=api(tok,"getChatMember",{"chat_id":chat,"user_id":user},allowed=("getChatMember",))
+              if r.get("user",{}).get("id")!=user or not isinstance(r.get("status"),str): raise Stop("member_unqualified")
+              return r
+          def can_post(r): return r.get("status")=="creator" or (r.get("status")=="administrator" and r.get("can_post_messages") is True)
+          def main():
+              test_token=token("TEST_TOKEN"); test_chat=channel("TEST_CHAT"); test_id=identity(test_token); test_owner=test_destination(test_token,test_chat)
+              check=os.environ.get("PROOF_FINGERPRINT",""); at=os.environ.get("PROOF_AT","")
+              if not re.fullmatch(r"[0-9a-f]{64}",check) or not re.fullmatch(r"[0-9]+",at) or not 0<=time.time()-int(at)<=300 or check!=fingerprint(str(test_chat)+":"+str(test_id)+":"+str(test_owner)): raise Stop("destination_proof_missing_or_stale")
+              verify_channel(test_token,test_chat)
+              if not can_post(status(test_token,test_chat,test_id)): raise Stop("test_bot_rights_changed")
+              # No retry of a write, including a network error or unknown response.
+              poll=api(test_token,"sendPoll",{"chat_id":test_chat,"question":"ТЕСТ · Quiz navigation (не прогноз)","options":[{"text":"Тест A"},{"text":"Тест B"}],"type":"quiz","correct_option_ids":[0],"is_anonymous":True},allowed=("sendPoll",))
+              mid=poll.get("message_id"); p=poll.get("poll",{})
+              if not positive(mid) or poll.get("chat",{}).get("id")!=test_chat or p.get("type")!="quiz" or not isinstance(p.get("id"),str) or not p["id"]: raise Stop("poll_ack_unknown")
+              print("QUIZ_POLL_ACK message_id="+str(mid),flush=True)
+              hashtag="#КвизКипр"; n=len(hashtag.encode("utf-16-le"))//2
+              reply=api(test_token,"sendMessage",{"chat_id":test_chat,"text":hashtag,"entities":[{"type":"hashtag","offset":0,"length":n}],"reply_parameters":{"message_id":mid,"allow_sending_without_reply":False}},allowed=("sendMessage",))
+              rid=reply.get("message_id"); ents=reply.get("entities",[])
+              if (not positive(rid) or rid==mid or reply.get("chat",{}).get("id")!=test_chat or reply.get("text")!=hashtag or reply.get("reply_to_message",{}).get("message_id")!=mid or not isinstance(ents,list) or not any(isinstance(e,dict) and e.get("type")=="hashtag" and e.get("offset")==0 and e.get("length")==n for e in ents)):
+                  raise Stop("navigation_ack_or_hashtag_unqualified")
+              print("QUIZ_NAV_ACK message_id="+str(rid)+" reply_to="+str(mid)+" entity=hashtag utf16_length="+str(n),flush=True)
+              print("QUIZ_HASHTAG_PASS",flush=True)
+          if __name__=="__main__":
+              try: main()
+              except Stop as e: print("QUIZ_TEST_STOP:"+str(e)); raise SystemExit(1) from None
+              except Exception: print("QUIZ_TEST_STOP: unexpected"); raise SystemExit(1) from None
+          PY
