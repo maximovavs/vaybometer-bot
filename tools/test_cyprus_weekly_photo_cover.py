@@ -382,6 +382,13 @@ def _isolated_send():
          '_fmt_week_range':lambda start:'26 октября – 1 ноября',
          'write_snapshot_atomic':lambda *a: None,'finalize_snapshot':lambda data,messageid:data}
     exec(compile(module,str(ROOT/'send_weekly_forecast.py'),'exec'),env)
+    # Historic render/transport tests deliberately supply a synthetic cover
+    # inside this isolated fake-Telegram environment. Real publication never
+    # calls these legacy renderers (see test_cy_landmark_publication_r1).
+    def fixture_qualified_cover(*args, **kwargs):
+        cover=env['render_weekly_cover'](*args, **kwargs)
+        return dict(cover, publication_caption='Вайб недели: 26 октября – 1 ноября')
+    env['_render_qualified_weekly_publication_cover']=fixture_qualified_cover
     return env['_send'],env
 
 
@@ -409,7 +416,7 @@ def test_delivery_order_and_fail_closed():
         os.environ['WEEKLY_PHOTO_COVER_ENABLED']='0'
         with patch.dict(sys.modules,{'telegram':fake}):
             result=asyncio.run(send('source complete','@fake',WEEK))
-        assert events==['photo','text'] and result==22,events
+        assert events==['text','photo'] and result==22,events
         events.clear();os.environ['WEEKLY_PHOTO_COVER_ENABLED']='1'
         proof=valid_weekly_wmo(1)
         with patch.dict(sys.modules,{'telegram':fake}):
@@ -504,7 +511,7 @@ def test_photo_delivery_observability_no_network():
 
         mode='photo'
         result,log,ev,_=run(flag='0')
-        assert result==22 and ev==['render','photo','text']
+        assert result==22 and ev==['text','render','photo']
         assert 'event=photo_receipt renderer=photo status=valid message_id=23' in log
 
         mode='unknown'
@@ -721,11 +728,11 @@ def test_weekly_transport_diagnostics_no_network():
         assert receipt == 22 and 'size_status=outside_limit' in log and 'decode=not_checked' in log and len(payloads) == 1
         render_mode = 'gradient'; response_error = None
         receipt, log = run(flag='0')
-        assert receipt == 22 and events == ['render', 'photo', 'text', 'snapshot']
+        assert receipt == 22 and events == ['text', 'snapshot', 'render', 'photo']
         assert 'background=gradient' in log and len(payloads) == 1
         response_error = 'Image_process_failed'
         receipt, log = run(flag='0')
-        assert receipt == 22 and events == ['render', 'photo', 'text', 'snapshot']
+        assert receipt == 22 and events == ['text', 'snapshot', 'render', 'photo']
         assert 'event=photo_bad_request reason=image_processing' in log and len(payloads) == 1
         FakeBot.text_reply = None
         receipt, log = run()

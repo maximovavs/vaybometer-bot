@@ -124,7 +124,11 @@ class Harness:
         "WORK_DATE", "POST_MODE", "CY_MORNING_DELIVERY_DIR", *cy_cycle_date.ENV_KEYS,
     )
 
-    def __init__(self, root: Path, clock: Clock) -> None:
+    def __init__(self, root: Path, clock: Clock, *, historical_visual_fixture=True) -> None:
+        # Keep preexisting temporal tests of the dormant generated-image
+        # pipeline with fake providers and fake Telegram. New publication-policy
+        # tests pass False to exercise the real landmark-only entrypoint.
+        self.historical_visual_fixture = historical_visual_fixture
         self.root = root
         self.clock = clock
         self.photos: list[dict] = []
@@ -140,6 +144,7 @@ class Harness:
             "TOKEN": safe_module.TOKEN,
             "Bot": safe_module.Bot,
             "build_message": safe_module.build_message,
+            "landmark_builder": safe_module._build_landmark_publication_image,
             "clock": safe_module._cy_evening_clock,
             "outcome": imagegen.generate_astro_image_outcome_with_exclusions,
             "availability": imagegen.configured_image_backends,
@@ -227,6 +232,10 @@ class Harness:
         safe_module.TOKEN = "fixture-token"
         safe_module.Bot = FakeBot
         safe_module.build_message = build_message
+        if self.historical_visual_fixture:
+            # Offline transport fixture only; no runtime flag or real sender
+            # can bypass the production route.
+            safe_module._build_landmark_publication_image = safe_module._build_safe_test_image
         safe_module._cy_evening_clock = self.clock
         imagegen.generate_astro_image_outcome_with_exclusions = outcome
         imagegen.configured_image_backends = lambda **_kwargs: {
@@ -240,6 +249,7 @@ class Harness:
         safe_module.TOKEN = self._old["TOKEN"]
         safe_module.Bot = self._old["Bot"]
         safe_module.build_message = self._old["build_message"]
+        safe_module._build_landmark_publication_image = self._old["landmark_builder"]
         safe_module._cy_evening_clock = self._old["clock"]
         safe_module._CY_EVENING_CYCLE = None
         imagegen.generate_astro_image_outcome_with_exclusions = self._old["outcome"]

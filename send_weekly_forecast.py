@@ -835,6 +835,19 @@ def build_weekly_forecast(
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
+def _render_qualified_weekly_publication_cover(text: str, *, start: date,
+                                               output_path: Path,
+                                               trusted_weather: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """No qualified documentary landmark photograph in current CY catalogs.
+
+    The currently approved weekly backgrounds are synthetic; the landmark art
+    candidates are unapproved. No legacy renderer is permitted on this route.
+    Future qualified asset admission requires independently checked source,
+    exact weather/season/geography, credited license and safe overlay.
+    """
+    return None
+
+
 async def _send(
     text: str, chat_id: str, start: date, *, snapshot_candidate: dict[str, Any] | None = None,
     production_snapshot_out: Path | None = None, production_chat_id: str = "",
@@ -952,61 +965,46 @@ async def _send(
         else:
             print(f"WEEKLY_COVER_OBS event=photo_receipt renderer={renderer} status=missing")
 
-    if os.getenv("WEEKLY_PHOTO_COVER_ENABLED", "0").strip() == "1":
-        # ON path: fully deliver authoritative warning-bearing text BEFORE photo.
-        # A failing/ambiguous send_message must not trigger any image send/retry.
-        try:
-            message=await bot.send_message(chat_id=destination,text=text,parse_mode=constants.ParseMode.HTML,disable_web_page_preview=True)
-        except Exception as exc:
-            print(f"WEEKLY_COVER_OBS event=photo_skipped reason=text_send_exception error_type={type(exc).__name__}",file=sys.stderr)
-            raise
-        message_id=getattr(message,"message_id",None)
-        if not (isinstance(message_id,int) and not isinstance(message_id,bool) and message_id>0):
-            # Unknown text delivery receipt: do not send a comforting image.
-            print("WEEKLY_COVER_OBS event=photo_skipped reason=text_receipt_missing")
-            return None
-        print(f"WEEKLY_COVER_OBS event=text_receipt status=valid message_id={message_id}")
-        if (snapshot_candidate is not None and production_snapshot_out is not None and str(production_chat_id).strip()
-            and str(chat_id)==str(production_chat_id)):
-            write_snapshot_atomic(production_snapshot_out,finalize_snapshot(snapshot_candidate,message_id))
-            print(f"WEEKLY_SNAPSHOT: {production_snapshot_out}")
-        phase="render"
-        try:
-            cover=render_weekly_cover(text,start=start,output_path=Path("weekly_cover.png"),trusted_weather=trusted_weather)
-            renderer=observe_render(cover)
-            phase="open"
-            with Path(cover["path"]).open("rb") as photo:
-                observe_photo_payload(cover, photo, renderer)
-                phase="send"
-                print(f"WEEKLY_COVER_OBS event=photo_attempt renderer={renderer}")
-                result=await bot.send_photo(chat_id=destination,photo=photo,caption=f"Вайб недели: {_fmt_week_range(start)}")
-                observe_photo_receipt(result,renderer)
-        except Exception as exc:
-            # Avoid leaking Telegram exception text; text/snapshot remain authoritative.
-            print(f"WEEKLY_COVER_OBS event=photo_error phase={phase} error_type={type(exc).__name__}",file=sys.stderr)
-            observe_bad_request(exc, phase)
-        return message_id
+    # All publication paths: fully deliver authoritative warning-bearing text BEFORE photo.
+    # A failing/ambiguous send_message must not trigger any image send/retry.
+    try:
+        message=await bot.send_message(chat_id=destination,text=text,parse_mode=constants.ParseMode.HTML,disable_web_page_preview=True)
+    except Exception as exc:
+        print(f"WEEKLY_COVER_OBS event=photo_skipped reason=text_send_exception error_type={type(exc).__name__}",file=sys.stderr)
+        raise
+    message_id=getattr(message,"message_id",None)
+    if not (isinstance(message_id,int) and not isinstance(message_id,bool) and message_id>0):
+        # Unknown text delivery receipt: do not send a comforting image.
+        print("WEEKLY_COVER_OBS event=photo_skipped reason=text_receipt_missing")
+        return None
+    print(f"WEEKLY_COVER_OBS event=text_receipt status=valid message_id={message_id}")
+    if (snapshot_candidate is not None and production_snapshot_out is not None and str(production_chat_id).strip()
+        and str(chat_id)==str(production_chat_id)):
+        write_snapshot_atomic(production_snapshot_out,finalize_snapshot(snapshot_candidate,message_id))
+        print(f"WEEKLY_SNAPSHOT: {production_snapshot_out}")
     phase="render"
     try:
-        cover=render_weekly_cover(text,start=start,output_path=Path("weekly_cover.png"))
+        cover=_render_qualified_weekly_publication_cover(text,start=start,output_path=Path("weekly_cover.png"),trusted_weather=trusted_weather)
+        if cover is None:
+            print("WEEKLY_COVER_OBS event=photo_skipped reason=no_qualified_landmark_photo")
+            return message_id
+        caption=cover.get("publication_caption")
+        if not isinstance(caption, str) or not caption.strip() or len(caption.encode("utf-16-le"))//2>1024:
+            print("WEEKLY_COVER_OBS event=photo_skipped reason=qualified_caption_missing_or_too_long")
+            return message_id
         renderer=observe_render(cover)
         phase="open"
         with Path(cover["path"]).open("rb") as photo:
             observe_photo_payload(cover, photo, renderer)
             phase="send"
             print(f"WEEKLY_COVER_OBS event=photo_attempt renderer={renderer}")
-            result=await bot.send_photo(chat_id=destination,photo=photo,caption=f"Вайб недели: {_fmt_week_range(start)}")
+            result=await bot.send_photo(chat_id=destination,photo=photo,caption=caption)
             observe_photo_receipt(result,renderer)
     except Exception as exc:
+        # Avoid leaking Telegram exception text; text/snapshot remain authoritative.
         print(f"WEEKLY_COVER_OBS event=photo_error phase={phase} error_type={type(exc).__name__}",file=sys.stderr)
         observe_bad_request(exc, phase)
-    message=await bot.send_message(chat_id=destination,text=text,parse_mode=constants.ParseMode.HTML,disable_web_page_preview=True)
-    message_id=getattr(message,"message_id",None)
-    if (snapshot_candidate is not None and production_snapshot_out is not None and str(production_chat_id).strip()
-        and str(chat_id)==str(production_chat_id) and isinstance(message_id,int) and not isinstance(message_id,bool) and message_id>0):
-        write_snapshot_atomic(production_snapshot_out,finalize_snapshot(snapshot_candidate,message_id))
-        print(f"WEEKLY_SNAPSHOT: {production_snapshot_out}")
-    return message_id if isinstance(message_id,int) and not isinstance(message_id,bool) else None
+    return message_id
 
 def _prepared_digest(payload: dict[str, Any]) -> str:
     raw=json.dumps(payload,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(",", ":"))
