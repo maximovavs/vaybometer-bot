@@ -541,8 +541,16 @@ def _weather_line(metrics: dict[str, Any]) -> str:
     lines = [_weekly_limit(metrics)] if _weekly_limit(metrics) else []
     for reason, cities in metrics.get("hazards", {}).items():
         evidence = metrics.get("dated_hazards", {}).get(reason, set())
-        detail = _editorial_points(set(sorted(evidence)[:1]))
-        lines.append(f"По прогнозу: {reason} — {', '.join(cities)}" + (f" (например, {detail})." if detail and len(evidence) > 1 else f" ({detail})." if detail else "."))
+        # Keep each confirmed date/place association. Group dates by city to
+        # avoid duplicating the city name for every affected day.
+        dates_by_city: dict[str, list[date]] = {city: [] for city in cities}
+        for day, city in sorted(evidence):
+            dates_by_city.setdefault(city, []).append(day)
+        details = "; ".join(
+            city + (" (" + ", ".join(map(_editorial_date, days)) + ")" if days else "")
+            for city, days in sorted(dates_by_city.items())
+        )
+        lines.append(f"По прогнозу: {reason} — {details}.")
     cautions = _weekly_cautions(metrics)
     if cautions["wind"]:
         if _weekly_at_least(metrics, "gust_max", _WEEKLY_WIND_CAUTION_MS):
