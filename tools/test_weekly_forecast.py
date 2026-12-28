@@ -413,16 +413,16 @@ def test_weekly_photo_r2_flag_defaults_off_and_unapproved_fails_closed() -> None
         assert guarded["renderer_version"] != PHOTO_VERSION
 
 
-def test_weekly_send_orders_cover_before_text_without_network() -> None:
-    assert _run_weekly_send_case() == ["cover", "photo", "text"]
+def test_weekly_text_only_without_qualified_photo() -> None:
+    assert _run_weekly_send_case() == ["text"]
 
 
 def test_weekly_send_survives_cover_render_failure() -> None:
-    assert _run_weekly_send_case(render_fails=True) == ["cover", "text"]
+    assert _run_weekly_send_case(render_fails=True) == ["text"]
 
 
 def test_weekly_send_survives_image_send_failure() -> None:
-    assert _run_weekly_send_case(image_fails=True) == ["cover", "photo", "text"]
+    assert _run_weekly_send_case(image_fails=True) == ["text"]
 
 
 def _weekly_api_fixture(dates: list[str]) -> dict:
@@ -730,7 +730,7 @@ def main() -> None:
         test_weekly_air_preserves_worst_island_values,
         test_weekly_cover_is_high_contrast_factual_projection,
         test_weekly_photo_r2_flag_defaults_off_and_unapproved_fails_closed,
-        test_weekly_send_orders_cover_before_text_without_network,
+        test_weekly_text_only_without_qualified_photo,
         test_weekly_send_survives_cover_render_failure,
         test_weekly_send_survives_image_send_failure,
         *CY_SAFETY_TESTS,

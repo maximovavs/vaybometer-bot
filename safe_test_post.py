@@ -2362,6 +2362,20 @@ def _cy_structured_visual_weather(
     )
 
 
+async def _build_landmark_publication_image(*args, **kwargs) -> dict[str, object]:
+    """Fail closed until a qualified documentary landmark route is integrated.
+
+    Current generated providers and curated atlas have no documentary
+    photographer/license/location proof. Akamas lacks matching forecast-area
+    evidence. Never call the historical generator from this publication route;
+    it remains available for explicitly non-sending previews and offline tests.
+    A future qualified source needs its own native delivery/attribution proof.
+    """
+    status = "skipped_no_compatible_fallback"
+    print(f"CY_SAFE_IMAGE_RESULT: {status} reason=no_qualified_landmark_photo")
+    return {"result": status, "message_ids": []}
+
+
 async def _build_safe_test_image(
     final_text: str,
     mode: str,
@@ -3934,6 +3948,8 @@ async def main() -> None:
         )
     if args.send_image_to_chat and not args.generate_image:
         raise SystemExit("--send-image-to-chat требует --generate-image")
+    if args.send_image_to_test and not args.generate_image:
+        raise SystemExit("--send-image-to-test требует --generate-image")
     if args.send_image_to_chat and not args.send and not args.image_only_recovery:
         raise SystemExit("--send-image-to-chat требует --send")
     if args.image_only_recovery:
@@ -4127,7 +4143,12 @@ async def main() -> None:
                 target_date=_CY_MORNING_TARGET_DATE,
                 chat_type=chat_type,
             )
-        result = await _build_safe_test_image(
+        # Publication and offline diagnostic generation are separate. No
+        # environment switch can turn generation into qualified photography.
+        builder = (_build_landmark_publication_image
+                   if args.send_image_to_chat or args.send_image_to_test
+                   else _build_safe_test_image)
+        result = await builder(
             final_result.text,
             mode,
             generate_image=args.generate_image,

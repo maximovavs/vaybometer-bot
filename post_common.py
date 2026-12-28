@@ -3488,6 +3488,11 @@ async def send_common_post(
     # Флаг картинки
     cy_img_env = os.getenv("CY_IMG_ENABLED", "1")
     enable_img = cy_img_env.strip().lower() not in ("0", "false", "no", "off")
+    # Legacy Cyprus publisher has no qualified documentary landmark source.
+    # It must not bypass the photo-only rule through a manual or OFF route.
+    if enable_img:
+        logging.info("CY_IMG: skipped reason=no_qualified_landmark_photo")
+        enable_img = False
 
     logging.info(
         "CY_IMG: mode=%s, CY_IMG_ENABLED=%s -> enable_img=%s",
