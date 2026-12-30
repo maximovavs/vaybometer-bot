@@ -867,7 +867,167 @@ def manual_evening_restore_target_mismatch_is_never_sent() -> None:
     print("PASS manual_evening_restore_target_mismatch_is_never_sent")
 
 
+def morning_warning_ack_completion_is_serializable() -> None:
+    """Actual deferred-image Morning path must finish after confirmed CAP text ACK."""
+    from unittest.mock import patch
+    import cy_morning_cycle as morning
+    import cyprus_image_recovery
+    from tools import cyprus_emma_r8i_handoff as handoff
+
+    def admitted_warning(**kwargs):
+        # Synthetic accepted-warning handoff; real publication ordering and freshness.
+        text = (kwargs["final_sanitized_text"] + "\n⚠️ <b>По данным MeteoAlarm</b>: "
+                "Тестовое предупреждение об опасных условиях.\nИсточник: "
+                + handoff.FEED_URL + "\nДанные: MeteoAlarm, CC BY 4.0")
+        return handoff.PublisherWarningDecision(
+            text, warning_attached=True,
+            expires_utc=datetime.now(timezone.utc) + timedelta(minutes=10))
+
+    argv = ["safe_test_post.py", "--mode", "morning", "--chat-id", "777", "--send",
+            "--no-test-label", "--generate-image", "--send-image-to-chat"]
+    recovery = ["safe_test_post.py", "--mode", "morning", "--chat-id", "777",
+                "--generate-image", "--send-image-to-chat", "--image-only-recovery"]
+    target = "2026-12-30"
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = Clock(local(2026, 12, 30, 7, 0))
+        with Harness(Path(tmp), clock, historical_visual_fixture=False) as h, \
+                patch.dict(os.environ, {"CY_EMMA_WARNING_OVERLAY": "1"}), \
+                patch.object(morning, "local_now",
+                             side_effect=lambda now=None: clock() if now is None else now.astimezone(morning.TZ)), \
+                patch.object(handoff, "prepare_registered_emma_warning_for_publisher", side_effect=admitted_warning), \
+                patch.object(imagegen, "configured_image_backends", side_effect=AssertionError("provider entered")) as config, \
+                patch.object(imagegen, "generate_astro_image_outcome_with_exclusions", side_effect=AssertionError("provider entered")) as generation, \
+                patch.object(cyprus_image_recovery, "render_local_informative_cover", side_effect=AssertionError("legacy renderer entered")) as legacy:
+            def invoke(args, schedule):
+                return h.run(args, schedule=schedule, anchor=False, extra_env={
+                    morning.ANCHOR: target, morning.ANCHOR_SCHEDULE: schedule,
+                    "CY_EMMA_WARNING_OVERLAY": "1"})
+            try:
+                first = invoke(argv, "10 5 * * *")
+            except TypeError as exc:
+                assert len(h.messages) == 1
+                assert h.messages[0]["text"].startswith("⚠️ <b>По данным MeteoAlarm</b>:")
+                assert h.receipts("text") and not h.photos and not h.receipts("image")
+                print("CAP_WARNING_TEXT_ACK_PROVEN; NO_PHOTO; DIAGNOSTIC_EXCEPTION", type(exc).__name__)
+                raise
+            assert first["code"] == 0, first["stdout"][-2000:]
+            assert len(first["messages"]) == 1
+            assert first["messages"][0]["text"].startswith("⚠️ <b>По данным MeteoAlarm</b>:")
+            assert not first["photos"] and not h.receipts("image")
+            receipt = h.receipts("text")[target + "-morning.json"]
+            assert receipt["telegram_message_ids"] == [5001]
+            assert receipt["target_date"] == target
+            phase = safe_module._CY_MORNING_PHASE_LOG[-1]
+            assert phase["phase"] == "completed" and phase["sent"] is True
+            assert isinstance(phase["receipt_path"], str)
+            assert Path(phase["receipt_path"]).is_file()
+            json.dumps(safe_module._CY_MORNING_PHASE_LOG)
+
+            # Same confirmed text must not be sent again by 09:45 recovery.
+            clock.set(local(2026, 12, 30, 9, 50))
+            again = invoke(argv, "45 9 * * *")
+            assert len(again["messages"]) == 1 and not again["photos"]
+            assert h.receipts("text")[target + "-morning.json"] == receipt
+
+            # Later image-only recovery must not bypass the CAP policy.
+            clock.set(local(2026, 12, 30, 12, 10))
+            after = invoke(recovery, "5 12 * * *")
+            assert len(after["messages"]) == 1 and not after["photos"]
+            assert h.receipts("text")[target + "-morning.json"] == receipt
+            assert not h.receipts("image")
+            config.assert_not_called(); generation.assert_not_called(); legacy.assert_not_called()
+    print("PASS morning_warning_ack_completion_is_serializable")
+
+
+def morning_near_deadline_skips_optional_image_before_text() -> None:
+    """Reproduce the observed 11:57 text-ready / 4m44 image delay without actual network."""
+    from unittest.mock import patch
+    import cy_morning_cycle as morning
+
+    argv = ["safe_test_post.py", "--mode", "morning", "--chat-id", "777", "--send",
+            "--no-test-label", "--generate-image", "--send-image-to-chat"]
+    recovery = ["safe_test_post.py", "--mode", "morning", "--chat-id", "777",
+                "--generate-image", "--send-image-to-chat", "--image-only-recovery"]
+    target = "2026-12-30"
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = Clock(local(2026, 12, 30, 11, 57))
+        calls = []
+        async def slow_optional_image(*args, **kwargs):
+            calls.append(clock())
+            clock.set(clock() + timedelta(minutes=4, seconds=44))
+            return {"result": "skipped_no_compatible_fallback", "message_ids": []}
+        with Harness(Path(tmp), clock, historical_visual_fixture=False) as h, \
+                patch.dict(os.environ, {"CY_EMMA_WARNING_OVERLAY": "0"}), \
+                patch.object(morning, "local_now",
+                             side_effect=lambda now=None: clock() if now is None else now.astimezone(morning.TZ)), \
+                patch.object(safe_module, "_build_landmark_publication_image", side_effect=slow_optional_image):
+            def invoke(args, schedule):
+                return h.run(args, schedule=schedule, anchor=False, extra_env={
+                    morning.ANCHOR: target, morning.ANCHOR_SCHEDULE: schedule,
+                    "CY_EMMA_WARNING_OVERLAY": "0"})
+            try:
+                first = invoke(argv, "10 5 * * *")
+            except morning.MorningCycleError as exc:
+                assert exc.reason == "slot_expired" and len(calls) == 1
+                assert not h.messages and not h.receipts("text")
+                print("RED_OPTIONAL_IMAGE_DELAY_SUPPRESSES_READY_TEXT")
+                raise
+            assert not calls and first["code"] == 0 and len(first["messages"]) == 1
+            assert not first["photos"]
+            assert h.receipts("text")[target+"-morning.json"]["telegram_message_ids"] == [5001]
+            assert any(row.get("image_result") == "skipped_deadline_budget" for row in safe_module._CY_MORNING_PHASE_LOG)
+            clock.set(local(2026, 12, 30, 11, 58))
+            dup = invoke(argv, "45 9 * * *")
+            assert len(dup["messages"]) == 1 and not calls
+            # Image-only recovery remains the independent post-noon route.
+            clock.set(local(2026, 12, 30, 12, 10))
+            after = invoke(recovery, "5 12 * * *")
+            assert len(calls) == 1 and len(after["messages"]) == 1
+    print("PASS morning_near_deadline_skips_optional_image_before_text")
+
+
+def morning_near_deadline_preserves_warning_first_ack() -> None:
+    from unittest.mock import patch
+    import cy_morning_cycle as morning
+    from tools import cyprus_emma_r8i_handoff as handoff
+
+    def admitted_warning(**kwargs):
+        text = (kwargs["final_sanitized_text"] + "\n⚠️ <b>По данным MeteoAlarm</b>: "
+                "Тестовое предупреждение об опасных условиях.\nИсточник: "
+                + handoff.FEED_URL + "\nДанные: MeteoAlarm, CC BY 4.0")
+        return handoff.PublisherWarningDecision(
+            text, warning_attached=True,
+            expires_utc=datetime.now(timezone.utc) + timedelta(minutes=10))
+
+    argv = ["safe_test_post.py", "--mode", "morning", "--chat-id", "777", "--send",
+            "--no-test-label", "--generate-image", "--send-image-to-chat"]
+    target = "2026-12-30"
+    with tempfile.TemporaryDirectory() as tmp:
+        clock = Clock(local(2026, 12, 30, 11, 57))
+        with Harness(Path(tmp), clock, historical_visual_fixture=False) as h, \
+                patch.dict(os.environ, {"CY_EMMA_WARNING_OVERLAY": "1"}), \
+                patch.object(morning, "local_now",
+                             side_effect=lambda now=None: clock() if now is None else now.astimezone(morning.TZ)), \
+                patch.object(handoff, "prepare_registered_emma_warning_for_publisher", side_effect=admitted_warning), \
+                patch.object(safe_module, "_build_landmark_publication_image",
+                             side_effect=AssertionError("optional image entered")) as builder:
+            first = h.run(argv, schedule="10 5 * * *", anchor=False, extra_env={
+                morning.ANCHOR: target, morning.ANCHOR_SCHEDULE: "10 5 * * *",
+                "CY_EMMA_WARNING_OVERLAY": "1"})
+            assert first["code"] == 0 and len(first["messages"]) == 1
+            assert first["messages"][0]["text"].startswith("⚠️ <b>По данным MeteoAlarm</b>:")
+            builder.assert_not_called()
+            assert h.receipts("text")[target+"-morning.json"]["telegram_message_ids"] == [5001]
+            assert not first["photos"]
+            assert any(row.get("image_result") == "skipped_deadline_budget" for row in safe_module._CY_MORNING_PHASE_LOG)
+            json.dumps(safe_module._CY_MORNING_PHASE_LOG)
+    print("PASS morning_near_deadline_preserves_warning_first_ack")
+
+
 CHECKS = [
+    morning_near_deadline_preserves_warning_first_ack,
+    morning_near_deadline_skips_optional_image_before_text,
+    morning_warning_ack_completion_is_serializable,
     resolution_contract_and_dst_boundaries,
     workflow_and_module_schedules_agree,
     ambiguous_metadata_and_long_delays_fail_closed,
