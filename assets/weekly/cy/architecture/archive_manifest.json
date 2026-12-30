@@ -1,0 +1,31 @@
+{
+  "schema": "cy_weekly_landmark_r12_v1",
+  "size": [
+    1080,
+    1350
+  ],
+  "assets": [
+    {
+      "id": "akamas_winter",
+      "city_ru": "Акамас",
+      "file": "akamas_winter.jpg",
+      "sha256": "ae697ec0bb21b19c7f4e564322f22b9e1576da22e9ad94d8bb7bc1089ef83022",
+      "approved": true,
+      "asset_origin": "archive_photo",
+      "author": "Michal Klajban",
+      "title": "A road in Akamas, Cyprus",
+      "date": "2019-02-08",
+      "source": "https://commons.wikimedia.org/wiki/File:A_road_in_Akamas,_Cyprus.jpg",
+      "original_sha256": "2d1023c39d2af6e542dcc51c8131ad5dfce54670ccf39ea09f2429912095279f",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "modifications": "vertical center crop, resampling, overlay; resulting illustration under CC BY-SA 4.0",
+      "season_months": [
+        12,
+        1,
+        2
+      ],
+      "visual_qa": "regional archive illustration; not forecast imagery; no visible snow, precipitation or hazardous sea"
+    }
+  ]
+}

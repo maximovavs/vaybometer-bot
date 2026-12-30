@@ -846,14 +846,15 @@ def build_weekly_forecast(
 def _render_qualified_weekly_publication_cover(text: str, *, start: date,
                                                output_path: Path,
                                                trusted_weather: dict[str, Any] | None = None) -> dict[str, Any] | None:
-    """No qualified documentary landmark photograph in current CY catalogs.
-
-    The currently approved weekly backgrounds are synthetic; the landmark art
-    candidates are unapproved. No legacy renderer is permitted on this route.
-    Future qualified asset admission requires independently checked source,
-    exact weather/season/geography, credited license and safe overlay.
-    """
-    return None
+    """Qualified archival illustration, with no legacy or provider fallback."""
+    if os.getenv("WEEKLY_PHOTO_COVER_ENABLED", "0").strip() != "1":
+        return None
+    from weekly_architecture_cover_cy import render_landmark_cover
+    try:
+        return render_landmark_cover(text, start=start, output_path=output_path,
+                                     trusted_weather=trusted_weather, archive_only=True)
+    except (ValueError, OSError):
+        return None
 
 
 async def _send(

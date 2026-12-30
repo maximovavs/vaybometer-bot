@@ -16,6 +16,7 @@ import re
 SIZE = (1080, 1350)
 ASSET_ROOT = Path(__file__).resolve().parent / "assets" / "weekly" / "cy" / "architecture"
 MANIFEST = ASSET_ROOT / "manifest.json"
+ARCHIVE_MANIFEST = ASSET_ROOT / "archive_manifest.json"
 RENDERER_VERSION = "cy_weekly_landmark_r12_candidate"
 
 
@@ -50,7 +51,8 @@ def _facts(text: str) -> tuple[str, str]:
 
 
 def render_landmark_cover(text: str, *, start: date, output_path: str | Path,
-                          trusted_weather: Mapping[str, Any] | None = None) -> dict[str, Any]:
+                          trusted_weather: Mapping[str, Any] | None = None,
+                          archive_only: bool = False) -> dict[str, Any]:
     """No network, provider calls, forecast inference, or safety-policy changes."""
     from PIL import Image, ImageDraw, PngImagePlugin
 
@@ -61,16 +63,46 @@ def render_landmark_cover(text: str, *, start: date, output_path: str | Path,
     # complete-island source and WMO guards, not an invented R12 threshold.
     from weekly_photo_cover_cy import _source_guard, _trusted_variant
     weather, _, _, main = _source_guard(text)
-    sky = _trusted_variant(main, weather, trusted_weather, start)
-    if sky not in ("sunny", "neutral"):
-        raise ValueError("R12: sunny landmark art incompatible with verified sky")
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if archive_only:
+        # Archive imagery is an illustration, not a local weather observation.
+        # Keep the original text safety guard and complete-island hazard limits.
+        from weekly_photo_cover_cy import _r10_safe_mixed_wmo
+        try:
+            sky = _trusted_variant(main, weather, trusted_weather, start)
+        except ValueError:
+            if not _r10_safe_mixed_wmo(trusted_weather, start):
+                raise
+            sky = "mixed"
+    else:
+        sky = _trusted_variant(main, weather, trusted_weather, start)
+        if sky not in ("sunny", "neutral"):
+            raise ValueError("R12: sunny landmark art incompatible with verified sky")
+    manifest = json.loads((ARCHIVE_MANIFEST if archive_only else MANIFEST).read_text(encoding="utf-8"))
     if manifest.get("schema") != "cy_weekly_landmark_r12_v1" or manifest.get("size") != [1080, 1350]:
         raise ValueError("R12: invalid asset manifest")
     available = [x for x in manifest.get("assets", []) if x.get("approved") is True]
     if not available:
         raise ValueError("R12: no independently approved landmark assets")
-    item = available[start.isocalendar().week % len(available)]
+    if archive_only:
+        available = [
+            x for x in available
+            if x.get("asset_origin") == "archive_photo"
+            and x.get("license") == "CC BY-SA 4.0"
+            and x.get("license_url") == "https://creativecommons.org/licenses/by-sa/4.0/"
+            and str(x.get("source", "")).startswith("https://commons.wikimedia.org/wiki/File:")
+            and all(x.get(k) for k in ("author", "title", "date", "modifications", "original_sha256"))
+            and all((start + timedelta(days=d)).month in x.get("season_months", []) for d in range(7))
+        ]
+        if not available:
+            raise ValueError("R12: no season-compatible licensed archive photo")
+        # A collection of one must not repeat on consecutive weeks.
+        # Absolute week index avoids an odd-sized ISO year boundary reset.
+        week_index = start.toordinal() // 7
+        if len(available) == 1 and week_index % 2:
+            raise ValueError("R12: archive rotation cooldown")
+        item = available[week_index % len(available)]
+    else:
+        item = available[start.isocalendar().week % len(available)]
     asset = ASSET_ROOT / str(item.get("file", ""))
     if asset.parent.resolve() != ASSET_ROOT.resolve() or not asset.is_file():
         raise ValueError("R12: bad asset path")
@@ -113,7 +145,8 @@ def render_landmark_cover(text: str, *, start: date, output_path: str | Path,
     city = str(item.get("city_ru", ""))
     if not city or len(city) > 40:
         raise ValueError("R12: invalid landmark label")
-    write(75, 862, f"{city.upper()} · АРХИТЕКТУРНАЯ ИЛЛЮСТРАЦИЯ", 19,
+    location_label = "АРХИВНОЕ ФОТО · ИЛЛЮСТРАЦИЯ" if archive_only else "АРХИТЕКТУРНАЯ ИЛЛЮСТРАЦИЯ"
+    write(75, 862, f"{city.upper()} · {location_label}", 19,
           color="#FDE4B9")
 
     temp, sea = _facts(text)
@@ -126,8 +159,11 @@ def render_landmark_cover(text: str, *, start: date, output_path: str | Path,
         size = 27 if value == "УТОЧНЯЕТСЯ" else 33
         if value == "УТОЧНЯЕТСЯ": size = 23
         write(x, 1027, value, size, bold=True, max_right=x+width)
-    write(80, 1149, "ПРЕДУПРЕЖДЕНИЯ И УСЛОВИЯ НА СПОТАХ — В ТЕКСТЕ ПОСТА", 16,
+    write(80, 1128 if archive_only else 1149, "ПРЕДУПРЕЖДЕНИЯ И УСЛОВИЯ НА СПОТАХ — В ТЕКСТЕ ПОСТА", 16,
           color="#FFF0C9")
+    if archive_only:
+        write(80, 1167, f"Фото: {item['author']} · {item['license']}", 18,
+              color="#FFF0C9")
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -142,6 +178,19 @@ def render_landmark_cover(text: str, *, start: date, output_path: str | Path,
         "verified_sky_class": sky,
         "warning_text_changed": False, "safety_footer": "details in authoritative Telegram text",
     }
+    if archive_only:
+        meta.update(
+            archive_photo=True,
+            publication_caption=(
+                f"Архивное фото: {city}. Иллюстрация, не снимок прогнозируемой погоды. "
+                f"Автор: {item['author']}; {item['title']} ({item['date']}). "
+                f"Источник: {item['source']} · Лицензия: {item['license']} {item['license_url']}. "
+                "Изменения: вертикальное кадрирование, масштабирование, оформление. "
+                "Производное изображение: CC BY-SA 4.0."
+            ),
+            photo_author=item["author"], photo_license=item["license"], photo_source=item["source"],
+            photo_modifications=item["modifications"],
+        )
     pnginfo = PngImagePlugin.PngInfo()
     for k, v in meta.items():
         pnginfo.add_text(k, str(v))

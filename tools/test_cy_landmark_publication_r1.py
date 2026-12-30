@@ -17,6 +17,7 @@ import safe_test_post as safe
 import post_common
 import send_weekly_forecast as weekly
 from test_cy_cycle_date import Harness, Clock, local, PRIMARY_ARGV, RECOVERY_ARGV, RECOVERY_1645
+from test_cy_weekly_akamas_archive import ArchiveNative  # canonical PR-check coverage
 
 
 class LandmarkPolicy(unittest.TestCase):
