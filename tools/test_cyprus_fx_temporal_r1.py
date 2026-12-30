@@ -196,7 +196,7 @@ def quiz_call(root, instants, *, attempt="1", anchor=DAY.isoformat(), event="sch
     selected = SimpleNamespace(question_id="offline-fixture")
     with patch.object(quiz, "load_verified_questions", return_value=[]), \
          patch.object(quiz, "select_question", return_value=selected), \
-         patch.object(quiz, "assemble_payload", return_value=object()):
+         patch.object(quiz, "assemble_payload", return_value=quiz.QuizPayload("offline question", ("A", "B"), 0, "")):
         result = asyncio.run(quiz.deliver_quiz(
             slot="fx_economy", enabled=True, event_name=event, event_schedule=cycle.SCHEDULE,
             chat_id="123", token="offline", bank_path=Path("v2026-10-exam-core-v5/questions.jsonl"),
@@ -229,6 +229,8 @@ def quiz_shared_slot_and_ambiguity():
         assert r["result"] == "quiz_sent" and count == 1
         saved = json.loads(Path(r["receipt_path"]).read_text())
         assert saved["state"] == "sent" and saved["publication_date"] == str(DAY)
+        assert r["quiz_hashtag_status"] == saved["quiz_hashtag_status"] == "unconfirmed"
+        assert saved["telegram_message_id"] == 92 and saved["poll_id"] == "p92"
         r, count = quiz_call(root/"normal", [on])
         assert r["result"] == "quiz_skipped_receipt_exists" and count == 0
         r, count = quiz_call(root/"ambiguous", [on]*3, fail=True)
