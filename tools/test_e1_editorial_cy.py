@@ -257,13 +257,12 @@ def test_quiz_tag_on_every_eligible_question() -> None:
             if payload is None:
                 continue
             seen += 1
-            assert payload.question.endswith("\n#КвизКипр"), q.question_id
-            assert payload.question.count("#КвизКипр") == 1
+            assert payload.question == f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}", q.question_id
+            assert quiz.QUIZ_HASHTAG not in payload.question, q.question_id
+            assert payload.description == quiz.QUIZ_HASHTAG, q.question_id
             assert len(payload.question) <= quiz.MAX_QUESTION_CHARS, q.question_id
     assert seen > 0
-    # Documented limit (cyprus_culture_quiz.assemble_payload): the tag needs 10 characters, so a
-    # future question longer than 290 would be published untagged. No current eligible question is.
-    assert len("\n" + quiz.QUIZ_HASHTAG) == 10
+    assert quiz.quiz_hashtag_entity(quiz.QUIZ_HASHTAG)=={"type":"hashtag","offset":0,"length":9}
 
 
 def main() -> None:
