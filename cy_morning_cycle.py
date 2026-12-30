@@ -68,10 +68,20 @@ class MorningCycle:
     def target_date(self) -> str:
         return self.slot_date.isoformat()
 
+    @property
+    def cutoff(self) -> datetime:
+        return datetime.combine(self.slot_date, time(14, 10) if self.schedule in IMAGE_ONLY else time(12), TZ)
+
+    def optional_image_budget_open(self, now: datetime | None = None) -> bool:
+        local = self.require_open(now)
+        # Preserve text delivery time in a full Morning cycle. Image-only recovery
+        # has an independent deadline and is not constrained by this optional budget.
+        return self.schedule in IMAGE_ONLY or self.cutoff - local >= timedelta(minutes=10)
+
     def require_open(self, now: datetime | None = None) -> datetime:
         local = local_now(now)
         slot = _slot(self.slot_date, self.schedule)
-        cutoff = datetime.combine(self.slot_date, time(14, 10) if self.schedule in IMAGE_ONLY else time(12), TZ)
+        cutoff = self.cutoff
         if local < slot:
             raise MorningCycleError("before_slot")
         if local.date() != self.slot_date or local >= cutoff:

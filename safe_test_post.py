@@ -4137,6 +4137,26 @@ async def main() -> None:
     )
 
     async def _cy_generate_image_for_current_post():
+        if (morning_cycle is not None and args.send and args.generate_image
+                and args.send_image_to_chat and not args.image_only_recovery
+                and _cy_is_production_text_send(resolved_text_chat_id)):
+            # An optional cover must not consume the last ten minutes of the
+            # full Morning slot. Apply again after a warning-first text ACK.
+            skip_reason = None
+            try:
+                if not morning_cycle.optional_image_budget_open():
+                    skip_reason = "skipped_deadline_budget"
+            except cy_morning_cycle.MorningCycleError as exc:
+                if exc.reason != "slot_expired":
+                    raise
+                skip_reason = "skipped_slot_expired"
+            if skip_reason:
+                _cy_morning_phase(
+                    "image_skipped", target_date=_CY_MORNING_TARGET_DATE,
+                    chat_type=chat_type, image_result=skip_reason,
+                    telegram_message_ids=[],
+                )
+                return {"result": skip_reason, "message_ids": []}, skip_reason
         if args.generate_image:
             _cy_morning_phase(
                 "image_started",
@@ -4421,7 +4441,7 @@ async def main() -> None:
             chunk_count=len(chunks),
             final_text_length=len(final_result.text),
             image_result=image_result.get("result"),
-            receipt_path=receipt_path,
+            receipt_path=str(receipt_path),
         )
     logging.info("SAFE TEST sent: chat=%s chunks=%d format_v2=%s", chat_id, len(chunks), use_format_v2)
 

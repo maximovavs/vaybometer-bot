@@ -26,6 +26,16 @@ class MorningContractTests(unittest.TestCase):
         for now in (clock(DAY, "12:00"), clock(DAY, "19:19"), clock("2026-12-11", "00:01"), clock("2026-12-11", "10:00")):
             self.assertRaisesRegex(cycle.MorningCycleError, "slot_expired", c.require_open, now)
 
+    def test_optional_image_budget_no_deadline_extension(self):
+        c, _ = self.anchored()
+        self.assertTrue(c.optional_image_budget_open(clock(DAY, "11:50")))
+        self.assertFalse(c.optional_image_budget_open(clock(DAY, "11:51")))
+        self.assertFalse(c.optional_image_budget_open(clock(DAY, "11:59")))
+        self.assertRaisesRegex(cycle.MorningCycleError, "slot_expired", c.optional_image_budget_open, clock(DAY, "12:00"))
+        recovery = cycle.resolve_cycle(dict(ENV, GITHUB_EVENT_SCHEDULE="5 12 * * *"), clock(DAY, "12:10"))
+        self.assertTrue(recovery.optional_image_budget_open(clock(DAY, "14:09")))
+        self.assertRaisesRegex(cycle.MorningCycleError, "slot_expired", recovery.optional_image_budget_open, clock(DAY, "14:10"))
+
     def test_production_late_run(self):
         for when in (clock(DAY, "19:19"), clock(DAY, "00:46")):
             with self.assertRaisesRegex(cycle.MorningCycleError, "slot_expired"):
