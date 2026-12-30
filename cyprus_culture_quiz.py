@@ -56,6 +56,7 @@ class QuizQuestion:
 @dataclass(frozen=True)
 class QuizPayload:
     question:str;options:tuple[str,...];correct_option_index:int;explanation:str
+    description:str=QUIZ_HASHTAG
 
 def _env_on(name:str,default:bool=False)->bool:
     raw=os.getenv(name);return default if raw is None else raw.strip().lower() in {"1","true","yes","on"}
@@ -187,14 +188,8 @@ def assemble_payload(q:QuizQuestion)->QuizPayload|None:
     question=f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}"
     opts=tuple(_display_option(q,i) for i in range(len(q.options_el)))
     if len(question)>MAX_QUESTION_CHARS or any(len(x)>MAX_OPTION_CHARS for x in opts) or len(q.explanation_ru)>MAX_EXPLANATION_CHARS:return None
-    # E1: section tag appended after the unchanged eligibility check, so the tag can
-    # never make an eligible question ineligible and delivery is unchanged.
-    # Known limit for FUTURE questions: the tag adds len("\n#КвизКипр") == 10 characters,
-    # so a question whose bilingual text is 291..300 characters long stays eligible but is
-    # published WITHOUT #КвизКипр. Every current eligible question (all banks) is <= 290
-    # and carries the tag; tools/test_e1_editorial_cy.py fails if a bank breaks that.
-    tagged=f"{question}\n{QUIZ_HASHTAG}"
-    if len(tagged)<=MAX_QUESTION_CHARS:question=tagged
+    # PORT-06: use the native poll description, not its plain-text question.
+    # The independent description keeps the full 300-character question limit.
     return QuizPayload(question,opts,q.correct_option_index,q.explanation_ru)
 def _weather_path(target:date,d:Path)->Path:return d/f"{target.isoformat()}-evening.json"
 def valid_weather_text_receipt(path:Path,target:date)->bool:
@@ -210,9 +205,30 @@ def valid_fx_delivery_receipt(path:Path,day:date)->bool:
 def is_natural_production_schedule(slot:str,event_name:str,event_schedule:str)->bool:
     allowed=EVENING_SCHEDULES if slot=="evening_general" else FX_SCHEDULES if slot=="fx_economy" else set()
     return event_name=="schedule" and event_schedule in allowed
+def quiz_hashtag_entity(description:str)->dict[str,Any]:
+    return {"type":"hashtag","offset":0,"length":len(description.encode("utf-16-le"))//2}
+
 async def _default_send_poll(*,token:str,chat_id:str,payload:QuizPayload)->Any:
     from telegram import Bot
-    return await Bot(token=token).send_poll(chat_id=chat_id,question=payload.question,options=list(payload.options),type="quiz",correct_option_id=payload.correct_option_index,is_anonymous=True,explanation=payload.explanation or None)
+    # Keep PTB 20.x; api_kwargs passes newer Bot API poll fields as JSON.
+    # Omit the obsolete singular correct_option_id; current options are objects.
+    fields={"options":[{"text":option} for option in payload.options],
+            "correct_option_ids":[payload.correct_option_index],
+            "description":payload.description,
+            "description_entities":[quiz_hashtag_entity(payload.description)]}
+    return await Bot(token=token).send_poll(chat_id=chat_id,question=payload.question,options=list(payload.options),type="quiz",is_anonymous=True,explanation=payload.explanation or None,api_kwargs=fields)
+
+def quiz_hashtag_acknowledged(poll:Any,description:str)->bool:
+    # PTB 20.x preserves newer response fields in Poll.api_kwargs.
+    raw=getattr(poll,"api_kwargs",None)
+    if not isinstance(raw,Mapping) or raw.get("description")!=description:
+        return False
+    entities=raw.get("description_entities")
+    return isinstance(entities,(list,tuple)) and any(
+        isinstance(entity,Mapping) and entity.get("type")=="hashtag"
+        and type(entity.get("offset")) is int and entity["offset"]==0
+        and type(entity.get("length")) is int and entity["length"]==quiz_hashtag_entity(description)["length"]
+        for entity in entities)
 
 def _evening_cycle_block(cycle:cy_cycle_date.EveningCycle,stage:str)->dict[str,Any]|None:
     # Evening quiz is published only inside its scheduled cycle; never re-dated after midnight.
@@ -304,8 +320,11 @@ async def deliver_quiz(*,slot:str,enabled:bool,event_name:str,event_schedule:str
     try:
         msg=await send_poll(token=token,chat_id=chat_id,payload=payload);mid=getattr(msg,"message_id",None);poll=getattr(msg,"poll",None);pid=str(getattr(poll,"id","") or "").strip()
         if not isinstance(mid,int) or mid<=0 or not pid:raise RuntimeError("Telegram quiz response missing message_id/poll_id")
-        sent=dict(reservation);sent.update({"state":"sent","telegram_message_id":mid,"poll_id":pid,"sent_at_utc":_utc_now()});_atomic(path,sent)
-        return {"result":"quiz_sent","quiz_slot":slot,"question_id":selected.question_id,"telegram_message_id":mid,"poll_id":pid,"receipt_path":str(path)}
+        hashtag_status="confirmed" if quiz_hashtag_acknowledged(poll,payload.description) else "unconfirmed"
+        # A positively acknowledged poll is sent even if Telegram did not echo
+        # its description entity. Keep the receipt and never send a fallback/retry.
+        sent=dict(reservation);sent.update({"state":"sent","telegram_message_id":mid,"poll_id":pid,"sent_at_utc":_utc_now(),"quiz_hashtag_status":hashtag_status});_atomic(path,sent)
+        return {"result":"quiz_sent","quiz_slot":slot,"question_id":selected.question_id,"telegram_message_id":mid,"poll_id":pid,"receipt_path":str(path),"quiz_hashtag_status":hashtag_status}
     except Exception as exc:return {"result":"quiz_failed_non_fatal","reason":exc.__class__.__name__,"quiz_slot":slot,"question_id":selected.question_id,"receipt_path":str(path)}
 
 async def run_from_environment(slot:str)->dict[str,Any]:

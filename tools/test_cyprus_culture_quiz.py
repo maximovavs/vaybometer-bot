@@ -74,8 +74,9 @@ def test_bilingual_quiz_presentation():
     for q in qs:
         payload=quiz.assemble_payload(q)
         check(payload is not None,f"valid Telegram payload: {q.question_id}")
-        # E1-R1: the native poll question carries the mandatory #КвизКипр tag on its own last line.
-        check(payload.question==f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}\n#КвизКипр",f"two flags + quiz tag: {q.question_id}")
+        # PORT-06: bilingual question stays intact; tag belongs to poll description.
+        check(payload.question==f"🇨🇾 {q.question_el}\n🇷🇺 {q.question_ru}",f"two flags: {q.question_id}")
+        check(payload.description==quiz.QUIZ_HASHTAG,f"quiz description tag: {q.question_id}")
         check(payload.correct_option_index==q.correct_option_index,f"answer index unchanged: {q.question_id}")
         old=tuple(f"{a} — {b}" for a,b in zip(q.options_el,q.options_ru))
         if payload.options!=old:changed.add(q.question_id)
@@ -118,6 +119,67 @@ def test_receipts_dependencies_and_nonfatal():
             bad3=dict(common);bad3["send_poll"]=fail;q5=root/"amb";r7=await quiz.deliver_quiz(slot="fx_economy",enabled=True,event_name="schedule",event_schedule="10 10 * * *",run_attempt="1",cycle_env={"CY_FX_SLOT_DATE":"2026-10-07"},quiz_receipt_dir=q5,**bad3);check(r7["result"]=="quiz_failed_non_fatal","nonfatal")
             r8=await quiz.deliver_quiz(slot="fx_economy",enabled=True,event_name="schedule",event_schedule="10 10 * * *",run_attempt="1",cycle_env={"CY_FX_SLOT_DATE":"2026-10-07"},quiz_receipt_dir=q5,**common);check(r8["result"]=="quiz_skipped_receipt_exists","reservation failclosed")
     asyncio.run(go())
+def test_native_description_transport_and_sticky_receipt():
+    # Exercise actual PTB 20.x serialization and Message/Poll parsing, mocking
+    # only its lowest HTTP boundary. No Telegram requests or bot credentials.
+    from dataclasses import replace
+    from unittest.mock import patch
+    import os
+    from telegram.error import TimedOut
+    from telegram.request import HTTPXRequest
+    q=quiz.load_verified_questions(BANK)[0]
+    long_q=replace(q,question_el="α"*140,question_ru="а"*153)
+    long_payload=quiz.assemble_payload(long_q)
+    check(long_payload is not None and len(long_payload.question)==300,"full question limit")
+    check(long_payload.description==quiz.QUIZ_HASHTAG,"long question gets the tag")
+    check(quiz.assemble_payload(replace(long_q,question_ru="а"*154)) is None,"301 still blocked")
+    async def go():
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);wd=root/"w";fd=root/"fx"
+            now=datetime(2026,10,7,14,10,tzinfo=ZoneInfo("Asia/Nicosia"))
+            fx(fd/"2026-10-07.json",date(2026,10,7))
+            common=dict(slot="fx_economy",enabled=True,event_name="schedule",event_schedule="10 10 * * *",
+                        chat_id="-1001234567890",token="123456:synthetic",bank_path=BANK,
+                        bank_version="v2026-10-exam-core-v5",anchor_date_text="2026-10-07",
+                        weather_receipt_dir=wd,fx_receipt_dir=fd,now=now,run_attempt="1",
+                        cycle_env={"CY_FX_SLOT_DATE":"2026-10-07"})
+            for mode in ("confirmed","missing","wrong_entity","timeout"):
+                calls=[]
+                async def http(self,url,method,request_data=None,**kwargs):
+                    check(url.endswith("/sendPoll") and method=="POST","only native sendPoll operation")
+                    body=json.loads(request_data.json_payload)
+                    calls.append(body)
+                    check(body["chat_id"]==common["chat_id"] and body["type"]=="quiz","quiz destination/type")
+                    check(json.loads(body["is_anonymous"]) is True,"anonymous quiz")
+                    check("correct_option_id" not in body,"obsolete field not sent")
+                    check(body["description"]==quiz.QUIZ_HASHTAG and quiz.QUIZ_HASHTAG not in body["question"],"single in-poll tag")
+                    check(json.loads(body["description_entities"])==[{"type":"hashtag","offset":0,"length":9}],"serialized UTF16 entity")
+                    idx=json.loads(body["correct_option_ids"]);opts=json.loads(body["options"])
+                    check(len(idx)==1 and 0<=idx[0]<len(opts) and all(set(o)=={"text"} for o in opts),"current options and answer schema")
+                    if mode=="timeout":raise TimedOut()
+                    poll={"id":"p77","question":body["question"],"options":[{"text":o["text"],"voter_count":0} for o in opts],
+                          "total_voter_count":0,"is_closed":False,"is_anonymous":True,"type":"quiz",
+                          "allows_multiple_answers":False,"correct_option_ids":idx,"explanation":body.get("explanation","")}
+                    if mode!="missing":
+                        poll.update(description=quiz.QUIZ_HASHTAG,description_entities=[{"type":"hashtag","offset":0,"length":8 if mode=="wrong_entity" else 9}])
+                    message={"message_id":77,"date":1790000000,"chat":{"id":int(common["chat_id"]),"type":"channel"},"poll":poll}
+                    return 200,json.dumps({"ok":True,"result":message}).encode()
+                receipts=root/mode;path=quiz.quiz_receipt_path("fx_economy",date(2026,10,7),receipts)
+                # Fixture must not inherit ambient client/proxy configuration.
+                with patch.dict(os.environ,{},clear=True),patch.object(HTTPXRequest,"do_request",http):
+                    result=await quiz.deliver_quiz(quiz_receipt_dir=receipts,**common)
+                    persisted=json.loads(path.read_text())
+                    if mode=="timeout":
+                        check(result["result"]=="quiz_failed_non_fatal" and persisted["state"]=="reserved","ambiguous send stays reserved")
+                    else:
+                        status="confirmed" if mode=="confirmed" else "unconfirmed"
+                        check(result["result"]=="quiz_sent" and persisted["state"]=="sent","one positive poll ACK")
+                        check(result["quiz_hashtag_status"]==persisted["quiz_hashtag_status"]==status,"truthful tag receipt")
+                        check(persisted["telegram_message_id"]==77 and persisted["poll_id"]=="p77","poll receipt identity")
+                    again=await quiz.deliver_quiz(quiz_receipt_dir=receipts,**common)
+                    check(again["result"]=="quiz_skipped_receipt_exists" and len(calls)==1,"no second message or retry")
+    asyncio.run(go())
+
 def test_fx_authoritative_receipt():
     async def go():
         with tempfile.TemporaryDirectory() as td:
@@ -133,6 +195,6 @@ def test_fx_authoritative_receipt():
             check(not fxdel.fx_delivery_receipt_path(date(2026,10,7),d3).exists(),"failed receipt")
     asyncio.run(go())
 def main():
-    for f in [test_bank_contract,test_v4_editorial_identity_and_payload,test_v5_learning_explanations_identity_and_payload,test_bilingual_quiz_presentation,test_temporal,test_rotation_full_cycle_and_slots,test_receipts_dependencies_and_nonfatal,test_fx_authoritative_receipt]:f()
-    print("OK: 8 Cyprus Culture/FX dual-slot offline checks passed")
+    for f in [test_bank_contract,test_v4_editorial_identity_and_payload,test_v5_learning_explanations_identity_and_payload,test_bilingual_quiz_presentation,test_temporal,test_rotation_full_cycle_and_slots,test_receipts_dependencies_and_nonfatal,test_native_description_transport_and_sticky_receipt,test_fx_authoritative_receipt]:f()
+    print("OK: 9 Cyprus Culture/FX dual-slot offline checks passed")
 if __name__=="__main__":main()
